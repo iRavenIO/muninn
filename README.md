@@ -23,7 +23,7 @@ In use as a part of Odin.
 | Rights | who may do what, the access record, a member's request and the user's answer |
 | In the background | merging, snapshots, removal of old versions, of the trash and of deleted spaces |
 
-Known limits: every search reads the whole index of the space, so many searches of one very large space at once take much memory. Collections of more than 10,000 items were not measured ([`docs/measurements.md`](docs/measurements.md)).
+Known limits: every search reads the whole index of the space, so many searches of one very large space at once take much memory. On a machine with 4 processors and 16 GB, with 100,000 items of 1,536 numbers and 32 users searching at once, 25 of 200 searches were refused as busy. The process `data` held up to 1,367 MB, more than the 1,024 MB of `muninn.sql.cache_mb` ([`docs/measurements.md`](docs/measurements.md)).
 
 ## Notes
 

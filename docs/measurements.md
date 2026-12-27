@@ -83,7 +83,47 @@ The 10 nearest by `l2`, in segments of 500 items, up to 8 of them at once. The b
 | An upload of 500 items of 4,096 numbers, a body of 3 MB, beside the body | 30 MB | 19 MB |
 | An upload of 500 items with texts of 8 KB, a body of 3 MB, beside the body | 30 MB | 11 MB |
 
-Not exercised: Linux, the object store under load, collections of more than 10,000 items.
+Not exercised: Linux, the object store under load. Larger collections are in [Searches at once in a large collection](#searches-at-once-in-a-large-collection).
+
+## Searches at once in a large collection
+
+2026-12-27, GitHub's runner `ubuntu-latest`: 4 processors (AMD EPYC 9V45), 15,983 MB of memory, 3,071 MB of swap, Linux 7.0.0 on x86_64, Go 1.27.5. The numbers hold for this machine only. [The run](https://github.com/iRavenIO/muninn/actions/runs/52184602485), keeps every time of every answered search in the artifact `measured` for 90 days. MB here is 1,048,576 bytes.
+
+| Items | Segments | At once | Searches | Answered | Refused | Half within | 95 of 100 within | Highest memory of `data` |
+|---|---|---|---|---|---|---|---|---|
+| 10,000 | 2 | 1 | 200 | 200 | 0 | 54 ms | 66 ms | 198 MB |
+| 10,000 | 2 | 8 | 200 | 200 | 0 | 339 ms | 430 ms | 931 MB |
+| 10,000 | 2 | 32 | 200 | 200 | 0 | 1.33 s | 1.49 s | 1,001 MB |
+| 50,000 | 10 | 1 | 200 | 200 | 0 | 211 ms | 227 ms | 368 MB |
+| 50,000 | 10 | 8 | 200 | 200 | 0 | 1.64 s | 1.82 s | **1,271 MB** |
+| 50,000 | 10 | 32 | 200 | 200 | 0 | 6.50 s | 6.78 s | **1,361 MB** |
+| 100,000 | 20 | 1 | 200 | 200 | 0 | 407 ms | 497 ms | 382 MB |
+| 100,000 | 20 | 8 | 200 | 200 | 0 | 3.28 s | 3.48 s | **1,370 MB** |
+| 100,000 | 20 | 32 | 200 | 175 | 25 | 11.47 s | 11.84 s | **1,367 MB** |
+
+- **Memory passed the limit that was set.** `muninn.sql.cache_mb` was at its default of 1,024 MB. It bounds what the service counts for its statements, not the memory of the process. The four numbers in bold are above it.
+- The 25 refused searches got 503 `store_unavailable`, reason `busy`: the service lets a search wait 10 seconds for memory. The times are those of the answered searches alone.
+- Every answered search gave the exact 10 nearest.
+
+**One caller alone** may have 4 requests at once. When one user sent 8 or 32 searches together, 4 were answered and the others (4 or 28) got 429 `rate_limited`, at each of the three sizes.
+
+**How it was measured**
+
+- One item is an id, a vector of 1,536 numbers, a text of 500 characters and two tags. The files of 10,000, 50,000 and 100,000 items had 82, 411 and 822 million bytes. The index service had merged them (`muninn.vectors.segment_items` at its default of 5,000).
+- The collection lay in a shared space. Each search that ran at the same time was made by another user.
+- A search was a `POST .../query` over HTTP for the 10 nearest by `l2`, without a filter. So many clients as "At once" says each sent the next search when the last one was answered or refused, 200 searches in all. Nothing was sent again.
+- The service `data` was a new process for each case. It read the description of the collection and answered one search first, which is not counted in the times.
+- Memory is `VmHWM` of `/proc/<pid>/status`, read after the last answer: the most the process held since it started.
+- The clients, the service and all stores of the development stack ran on the same machine and shared its processors.
+
+`gh workflow run measure.yml` repeats it, once the workflow is on `main`. On Linux with the development stack it is:
+
+```sh
+MUNINN_MEASURE_ATONCE=1536:10000,50000,100000 MUNINN_MEASURE_FILE="$PWD/rows.jsonl" \
+  go test -count=1 -tags=integration -run '^TestMeasure_AtOnce$' -v -timeout 270m ./internal/app
+```
+
+Not measured: other sizes of vectors, searches with a filter or by words, several copies of `data`, writes during the searches, an object store over a network, a limit of memory on the process itself.
 
 ## A collection of many small segments, before and after merging
 

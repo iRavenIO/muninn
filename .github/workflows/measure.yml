@@ -1,0 +1,49 @@
+# What a server holds when several search a large collection at once (docs/measurements.md). Started by hand.
+name: Measure searches
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: Searches at once
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      # The stack is that of odin, at the commit that go.mod names.
+      - name: Start the development stack
+        run: |
+          version="$(go list -m -f '{{.Version}}' github.com/iRavenIO/odin)"
+          git clone -q https://github.com/iRavenIO/odin ../odin
+          git -C ../odin checkout -q "${version##*-}"
+          ../odin/dev/up.sh
+      - name: Say what the machine is
+        run: |
+          mkdir measured
+          { uname -srm; lscpu | grep -E '^(Model name|CPU\(s\))'; free -m; df -h .; go version; } | tee measured/machine.txt
+      - name: A few items first
+        run: |
+          MUNINN_MEASURE_ATONCE=16:300 MUNINN_MEASURE_FILE="$PWD/measured/tiny.jsonl" \
+            go test -count=1 -tags=integration -run '^TestMeasure_AtOnce$' -v -timeout 20m ./internal/app >measured/tiny.log 2>&1 ||
+            { tail -n 100 measured/tiny.log; exit 1; }
+      - name: Measure
+        run: |
+          set -o pipefail
+          MUNINN_MEASURE_ATONCE=1536:10000,50000,100000 MUNINN_MEASURE_FILE="$PWD/measured/rows.jsonl" \
+            go test -count=1 -tags=integration -run '^TestMeasure_AtOnce$' -v -timeout 270m ./internal/app 2>&1 |
+            tee measured/measure.log | grep -E '^ *(\||Answers|---|===|FAIL|ok|PASS)|_test\.go' || { tail -n 100 measured/measure.log; exit 1; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: measured
+          path: measured/
+          retention-days: 90

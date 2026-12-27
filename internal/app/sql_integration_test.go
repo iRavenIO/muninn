@@ -74,6 +74,7 @@ func dataSetup(t *testing.T) (s *setup, send sending, nothingLeft func()) {
 		migrateFirst(t, s)
 	}
 	s.migrate(t)
+	s.issuer = issuer
 	s.user, s.token = user, func(t *testing.T) string { return issuer.Token(t, map[string]any{"sub": user}) }
 	public, token := envOf(s.env, "ODIN_HTTP_ADDR"), s.token(t)
 	send = func(method, path, body string, wrote chan struct{}) (int, string, error) {

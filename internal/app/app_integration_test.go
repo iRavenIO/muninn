@@ -35,6 +35,8 @@ type setup struct {
 	// Of dataSetup: its user, and a new token of that user, each good for ten minutes.
 	user  string
 	token func(*testing.T) string
+	// Of dataSetup: who signs the tokens, to make further users.
+	issuer *testkit.Issuer
 }
 
 // prepare builds the program and gives it empty tables and the two published entries it reads. What the test

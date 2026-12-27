@@ -4,7 +4,7 @@ go 1.27
 
 require (
 	github.com/getkin/kin-openapi v0.154.0
-	github.com/iRavenIO/odin v0.0.0-20261227171106-c2c2717cc402
+	github.com/iRavenIO/odin v0.0.0-20261227181504-7bf71ed8bf90
 	github.com/nats-io/nats.go v1.56.0
 	github.com/ncruces/go-sqlite3 v0.39.0
 	github.com/redis/go-redis/v9 v9.24.1

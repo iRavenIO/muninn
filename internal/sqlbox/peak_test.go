@@ -18,14 +18,23 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// peak is the most memory this process ever held.
+// peak is the most memory this process has held. On Linux getrusage also counts what the parent held before it started this
+// one, so the number comes from the kernel's own page of the process.
 func peak(t *testing.T) int64 {
+	if runtime.GOOS == "linux" {
+		status, err := os.ReadFile("/proc/self/status")
+		require.NoError(t, err)
+		for line := range strings.Lines(string(status)) {
+			var kib int64
+			if n, _ := fmt.Sscanf(line, "VmHWM: %d kB", &kib); n == 1 {
+				return kib << 10
+			}
+		}
+		require.Fail(t, "no VmHWM in /proc/self/status")
+	}
 	var u syscall.Rusage
 	require.NoError(t, syscall.Getrusage(syscall.RUSAGE_SELF, &u))
-	if runtime.GOOS == "darwin" {
-		return u.Maxrss
-	}
-	return u.Maxrss << 10
+	return u.Maxrss
 }
 
 const child = "SQLBOX_TEST_PEAK"

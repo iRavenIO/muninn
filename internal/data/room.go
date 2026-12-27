@@ -1,0 +1,171 @@
+package data
+
+import (
+	"context"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/iRavenIO/odin/pkg/errs"
+)
+
+const (
+	// atOnce is how many statements of one caller may wait or run in this copy.
+	atOnce = 4
+	// patience is how long a statement waits for memory before the caller is told that there is none.
+	patience = 10 * time.Second
+)
+
+// room shares out memory in the order it was asked for. A caller that holds nothing gets what it asks for if it is
+// there. A caller that holds something gets more only while all callers together then hold at most half: so the other
+// half goes to callers one statement each, and what is held is never more than half and one statement for each caller.
+type room struct {
+	patience time.Duration // 0 means patience
+
+	mu      sync.Mutex
+	held    int64
+	queue   []*waiter
+	callers map[string]*share
+}
+
+// share is what one caller has.
+type share struct {
+	statements int
+	held       int64
+}
+
+type waiter struct {
+	of    *share
+	need  int64
+	total int64
+	ready chan struct{}
+}
+
+// place is one statement of a caller, and the memory it has.
+type place struct {
+	r      *room
+	caller string
+	of     *share
+	size   int64
+	ended  bool
+	body   *place // where its body is counted, once it has one
+	held   bool   // end does nothing: who counted the body before the handler ends it after it
+}
+
+// enter lets one more statement of the caller in, without memory yet.
+func (r *room) enter(caller string) (*place, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	of := r.callers[caller]
+	if of == nil {
+		of = &share{}
+	}
+	if of.statements >= atOnce {
+		return nil, errs.New("rate_limited", map[string]any{"retry_after": 1, "max": atOnce})
+	}
+	if r.callers == nil {
+		r.callers = map[string]*share{}
+	}
+	r.callers[caller] = of
+	of.statements++
+	return &place{r: r, caller: caller, of: of}, nil
+}
+
+// take waits for size bytes of the total, once for each place. A statement that needs more than there is at all gets
+// all of it, and so runs alone.
+func (p *place) take(ctx context.Context, size int64, total func() int64) error {
+	r := p.r
+	r.mu.Lock()
+	all := total()
+	w := &waiter{of: p.of, need: min(size, all), total: all, ready: make(chan struct{})}
+	r.queue = append(r.queue, w)
+	r.next()
+	r.mu.Unlock()
+
+	wait := r.patience
+	if wait == 0 {
+		wait = patience
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	var err error
+	select {
+	case <-w.ready:
+	case <-ctx.Done():
+		err = ctx.Err()
+	case <-timer.C:
+		err = errs.New("store_unavailable", map[string]any{"reason": "busy"})
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if i := slices.Index(r.queue, w); i >= 0 {
+		r.queue = slices.Delete(r.queue, i, i+1)
+		r.next() // it may have stood before one that fits
+		return err
+	}
+	p.size = w.need // also when it was given in the very moment of an error: end gives it back
+	return err
+}
+
+// next lets in who stands first, as long as there is room. A caller that waits for a further statement is passed by.
+// The lock is held.
+func (r *room) next() {
+	for i := 0; i < len(r.queue); {
+		w := r.queue[i]
+		if w.of.held > 0 && r.held+w.need > w.total/2 {
+			i++
+			continue
+		}
+		if r.held > 0 && r.held+w.need > w.total {
+			return
+		}
+		r.held += w.need
+		w.of.held += w.need
+		r.queue = slices.Delete(r.queue, i, i+1)
+		close(w.ready)
+	}
+}
+
+// keep gives back all but size bytes.
+func (p *place) keep(size int64) {
+	p.r.mu.Lock()
+	defer p.r.mu.Unlock()
+	if size < p.size {
+		p.r.held -= p.size - size
+		p.of.held -= p.size - size
+		p.size = size
+		p.r.next()
+	}
+}
+
+// end gives everything back. It may be called twice.
+func (p *place) end() {
+	if p.held {
+		return
+	}
+	if p.body != nil {
+		p.body.end() // first: who is let in after this finds a place for its body too
+	}
+	p.keep(0)
+	p.r.mu.Lock()
+	defer p.r.mu.Unlock()
+	if p.ended {
+		return
+	}
+	p.ended = true
+	if p.of.statements--; p.of.statements == 0 {
+		delete(p.r.callers, p.caller)
+	}
+}
+
+func (r *room) used() int64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.held
+}
+
+func (r *room) waits() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.queue)
+}

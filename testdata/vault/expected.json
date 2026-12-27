@@ -1,0 +1,202 @@
+{
+  "paths": {
+    "accents/composed.md": "accents/Caf\u00e9.md",
+    "more/decomposed.md": "more/Cafe\u0301.md"
+  },
+  "out": {
+    "Home.md": [
+      {
+        "how": "link",
+        "to": "Projects/Plan.md",
+        "name": "Plan",
+        "heading": ""
+      },
+      {
+        "how": "link",
+        "to": "Projects/Plan.md",
+        "name": "Projects/Plan",
+        "heading": ""
+      },
+      {
+        "how": "link",
+        "to": "archive/plan.md",
+        "name": "archive/plan",
+        "heading": ""
+      },
+      {
+        "how": "link",
+        "to": "Projects/Plan.md",
+        "name": "Projects/Plan",
+        "heading": "Goals"
+      },
+      {
+        "how": "link",
+        "to": "Projects/Plan.md",
+        "name": "Projects/Plan",
+        "heading": "^goal-1"
+      },
+      {
+        "how": "embed",
+        "to": "attachments/logo.png",
+        "name": "logo.png",
+        "heading": ""
+      },
+      {
+        "how": "link",
+        "to": "Guides/Setup guide.md",
+        "name": "Guides/Setup guide.md",
+        "heading": ""
+      },
+      {
+        "how": "link",
+        "to": "Guides/Setup guide.md",
+        "name": "Projects/../Guides/Setup guide.md",
+        "heading": "Steps"
+      },
+      {
+        "how": "link",
+        "to": "accents/Caf\u00e9.md",
+        "name": "Caf\u00e9",
+        "heading": ""
+      },
+      {
+        "how": "link",
+        "to": "more/Cafe\u0301.md",
+        "name": "Cafe\u0301",
+        "heading": ""
+      },
+      {
+        "how": "link",
+        "to": "fa/\u06cc\u0627\u062f\u062f\u0627\u0634\u062a.md",
+        "name": "\u06cc\u0627\u062f\u062f\u0627\u0634\u062a",
+        "heading": ""
+      },
+      {
+        "how": "link",
+        "to": null,
+        "name": "Later",
+        "heading": ""
+      }
+    ],
+    "Projects/Plan.md": [
+      {
+        "how": "link",
+        "to": "Projects/Plan.md",
+        "name": "Plan",
+        "heading": ""
+      },
+      {
+        "how": "link",
+        "to": "Home.md",
+        "name": "Home",
+        "heading": ""
+      },
+      {
+        "how": "link",
+        "to": "Guides/Setup guide.md",
+        "name": "Setup guide",
+        "heading": ""
+      }
+    ],
+    "archive/plan.md": [
+      {
+        "how": "link",
+        "to": "Projects/Plan.md",
+        "name": "../Projects/Plan.md",
+        "heading": ""
+      },
+      {
+        "how": "link",
+        "to": "Home.md",
+        "name": "Home",
+        "heading": ""
+      }
+    ],
+    "Guides/Setup guide.md": [
+      {
+        "how": "embed",
+        "to": "attachments/logo.png",
+        "name": "logo.png",
+        "heading": ""
+      },
+      {
+        "how": "embed",
+        "to": "attachments/logo.png",
+        "name": "../attachments/logo.png",
+        "heading": ""
+      },
+      {
+        "how": "link",
+        "to": null,
+        "name": "missing/Plan",
+        "heading": ""
+      }
+    ],
+    "fa/\u06cc\u0627\u062f\u062f\u0627\u0634\u062a.md": [
+      {
+        "how": "link",
+        "to": "Home.md",
+        "name": "Home",
+        "heading": ""
+      }
+    ],
+    "accents/Caf\u00e9.md": [],
+    "more/Cafe\u0301.md": [],
+    "attachments/logo.png": []
+  },
+  "in": {
+    "Home.md": [
+      "Projects/Plan.md",
+      "archive/plan.md",
+      "fa/\u06cc\u0627\u062f\u062f\u0627\u0634\u062a.md"
+    ],
+    "Projects/Plan.md": [
+      "Home.md",
+      "Projects/Plan.md",
+      "archive/plan.md"
+    ],
+    "archive/plan.md": [
+      "Home.md"
+    ],
+    "Guides/Setup guide.md": [
+      "Home.md",
+      "Projects/Plan.md"
+    ],
+    "attachments/logo.png": [
+      "Guides/Setup guide.md",
+      "Home.md"
+    ],
+    "accents/Caf\u00e9.md": [
+      "Home.md"
+    ],
+    "more/Cafe\u0301.md": [
+      "Home.md"
+    ],
+    "fa/\u06cc\u0627\u062f\u062f\u0627\u0634\u062a.md": [
+      "Home.md"
+    ]
+  },
+  "open": [
+    {
+      "from": "Guides/Setup guide.md",
+      "name": "missing/Plan"
+    },
+    {
+      "from": "Home.md",
+      "name": "Later"
+    }
+  ],
+  "tags": {
+    "Home.md": [
+      "index",
+      "start",
+      "home"
+    ],
+    "Projects/Plan.md": [
+      "project/plan"
+    ],
+    "fa/\u06cc\u0627\u062f\u062f\u0627\u0634\u062a.md": [
+      "\u06cc\u0627\u062f\u062f\u0627\u0634\u062a"
+    ]
+  }
+}

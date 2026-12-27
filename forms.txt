@@ -1,0 +1,8 @@
+object.muninn.encrypted 1
+object.muninn.space_header 1
+seal.muninn.space_key 1
+object.muninn.commit 2
+object.muninn.snapshot 1
+object.muninn.access_record 1
+object.muninn.collection 1
+object.muninn.search_index 1

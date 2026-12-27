@@ -1,0 +1,100 @@
+# Muninn
+
+Each user's own data in Odin: files encrypted with a key of the user's space, with versions and references.
+
+Muninn is one part of Odin, a platform for one tenant that gives an application sign-in, a model gateway, traces, and each user's own encrypted data. What Odin does and how to install it is on [odin.iraven.io](https://odin.iraven.io).
+
+The server encrypts and can open a space. This is not end-to-end encryption.
+
+## Status
+
+In use as a part of Odin.
+
+| Part | What works |
+|---|---|
+| Spaces | one for each user, and shared ones; encrypted objects, a key for each space, limits |
+| Files | versions, the trash, commits of several changes, the change feed, the export |
+| Notes | links, embeds, tags and front matter; references and backlinks; stated references |
+| Tables | SQL on a table file, within bounds of time and memory |
+| Collections of vectors | items whose vectors the caller brings or an embedding name makes, and an exact search for the nearest |
+| Search | by words, by meaning, or both, in one space |
+| Memory | items to remember, recall, change and forget |
+| Templates | what a new space starts with; later versions are brought to the spaces that are there |
+| Rights | who may do what, the access record, a member's request and the user's answer |
+| In the background | merging, snapshots, removal of old versions, of the trash and of deleted spaces |
+
+Known limits: every search reads the whole index of the space, so many searches of one very large space at once take much memory. Collections of more than 10,000 items were not measured ([`docs/measurements.md`](docs/measurements.md)).
+
+## Notes
+
+A note is a `.md` file as Obsidian writes it. Muninn reads its links, tags and front matter once, when it is written, with its own code: no Markdown or YAML library. Past a bound (4 MiB, 1,000 links, 200 tags, 64 KiB of front matter) the file is stored whole and `refs/{file}/out` says in `unread` what was not read.
+
+The vault in `testdata/vault/` and its `expected.json` are written by hand and checked against the rules in [`internal/domain`](internal/domain/README.md), **not against a running Obsidian**. Where Obsidian chooses another file for a name, this test does not show it.
+
+## What it needs
+
+- Go 1.27.
+- rqlite, NATS with JetStream, a Valkey or Redis cache, a key service (Vault or OpenBao), an S3 object store.
+- The shared module `github.com/iRavenIO/odin`. `go` fetches it.
+
+## Build
+
+```sh
+make build              # go build ./... and bin/muninn
+go run ./cmd/muninn version
+```
+
+The `Dockerfile` makes the container. Its first lines show the command.
+
+## Run
+
+```sh
+muninn migrate          # makes the tables, then ends
+muninn store            # spaces, files, access and consent
+muninn data             # tables, collections, search and memory
+muninn index            # merging, snapshots, removal of what is not kept
+```
+
+Each command reads these from the environment. All are needed.
+
+`ODIN_NAME`, `ODIN_BASE_URL`, `ODIN_TENANT_ID`, `ODIN_MUNINN_DB_URL`, `ODIN_CACHE_URL`, `ODIN_QUEUE_URL`, `ODIN_KEYSERVICE_URL`, and either `ODIN_KEYSERVICE_ROLE` or `ODIN_KEYSERVICE_TOKEN_FILE`.
+
+`ODIN_NAME` is the name of the installation: it chooses the keys of the cache and the mount of the key service. The user in `ODIN_QUEUE_URL` chooses the account of the queue. The three services also need `MUNINN_WORK_DIR`.
+
+**The work folder is emptied at every start.** Give each running service a folder of its own, backed by memory, and put nothing else in it. Nothing is written there today: tables are opened in memory. The program refuses the root of the disk and the home folder, and a folder that is not there.
+
+Optional: `ODIN_HTTP_ADDR` (`:8080`), `ODIN_INTERNAL_ADDR` (`:8081`: `/healthz`, `/readyz`, `/metrics`), `ODIN_TRUSTED_PROXIES` (1), `ODIN_LOG_LEVEL=debug`.
+
+Other settings come from Odin's settings, declared in `settings.go`.
+
+## Test
+
+```sh
+make check                                   # format, vet, staticcheck
+go test ./...                                # no outside systems
+make itest                                   # needs the development stack
+```
+
+The integration tests need the development stack of [`odin`](https://github.com/iRavenIO/odin), cloned beside this repository (`../odin/dev/up.sh`). Without it they are skipped, and a skipped test is not a pass. They also skip, with `NOT RUN`, when Muninn's tables are in the stack already. Do not end a test run by force: its cleanup does not run then.
+
+## Map
+
+| Path | What it holds |
+|---|---|
+| [`cmd/muninn`](cmd/muninn/README.md) | the one program |
+| [`internal`](internal/README.md) | all the Go code |
+| [`migrations`](migrations/README.md) | tables |
+| [`scripts`](scripts/README.md) | the check of a release's number, and the measurement of collections |
+| [`docs/measurements.md`](docs/measurements.md) | what was measured, and how |
+| `settings.go` | the settings Muninn declares, and the embedded migrations |
+| `openapi.yaml` | every route; a test keeps it equal to the code |
+| `forms.txt` | the number of each stored form |
+| `Makefile` | `build`, `check`, `test`, `itest`, `openapi` |
+
+## Read next
+
+[`internal`](internal/README.md) for the packages, then [`internal/seal`](internal/seal/README.md) for the form of an encrypted object.
+
+## Licence
+
+Apache License 2.0. See [LICENSE](LICENSE).

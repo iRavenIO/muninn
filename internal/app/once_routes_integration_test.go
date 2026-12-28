@@ -87,7 +87,8 @@ func newKeyed(t *testing.T) *keyed {
 		}
 	})
 
-	real := stack.Var("ODIN_MUNINN_DB_URL")
+	// The setting names every node. One is enough here: it passes a write on to the leader.
+	real, _, _ := strings.Cut(stack.Var("ODIN_MUNINN_DB_URL"), ",")
 	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
@@ -196,6 +197,8 @@ func (k *keyed) broke(key string) {
 const (
 	aView    = `{"title":{"en":"a"},"kind":"memory","source":{},"config":{"kinds":["fact"]},"visible_to":"all"}`
 	answered = "muninn_request_key WHERE answer IS NOT NULL AND "
+	// Ended and not deleted: the deletion of the account finds the answers by these rows.
+	endRequests = "UPDATE muninn_access_request SET state = 'ended'"
 )
 
 // Each route that makes something in a table, on the service itself, the real rqlite and the real cache.
@@ -215,7 +218,7 @@ func TestOnce_RoutesOfTheTables(t *testing.T) {
 			t.Run(r.name+"_"+twice, func(t *testing.T) {
 				if twice == "twice" && (r.name == "request" || r.name == "version") {
 					// The first of these is still open, and there is one at a time.
-					k.sql("DELETE FROM " + r.table + map[string]string{"request": "", "version": " WHERE state = 'draft'"}[r.name])
+					k.sql(map[string]string{"request": endRequests, "version": "DELETE FROM muninn_template_version WHERE state = 'draft'"}[r.name])
 				}
 				k.twice.Store(twice == "twice")
 				defer k.twice.Store(false)
@@ -311,7 +314,7 @@ func TestOnce_RoutesOfTheTables(t *testing.T) {
 	})
 
 	t.Run("nothing_made", func(t *testing.T) {
-		k.sql("DELETE FROM muninn_access_request")
+		k.sql(endRequests)
 		open := k.made(asks, `{"reason":"one"}`, "open1")
 		require.Equal(t, open, k.made(asks, `{"reason":"two"}`, "open2"))
 		require.Equal(t, 2, k.count("muninn_request_key WHERE made = ?", open), "both name the open one")

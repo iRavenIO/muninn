@@ -43,6 +43,7 @@ Known limits: every search reads the whole index of the space, so many searches 
 - The soft limit of Go's memory is `L` less the sockets and a tenth, unless `GOMEMLIMIT` is set.
 - The services `data` and `index` bound their connections to the object store, except where the environment names a proxy. Then the buffers of the sockets are not bounded.
 - A table that is made or changed from a template counts too: 96 MB and twice the table while its step runs, then its file until the version is in the space. In `data` it takes its room like a statement. One that never fits is not run, and the version counts as too large for the space. In `index` a version with tables takes turns with the looks, rebuilds and walks, so that one of them runs at a time, and a step above what is usable is not run.
+- So a small container upgrades templates with tables slowly. In `data`, two spaces that hold changed tables do not wait for each other: one of them is refused, is served as it was, and is tried again from a minute later. Measured with 16 spaces and two small tables each: 71 s in 384 MB, 10 s in 1 GB.
 - The log says the room at the start (`memory.room`).
 
 ## Notes

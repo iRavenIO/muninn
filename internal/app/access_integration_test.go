@@ -236,10 +236,13 @@ func start(t *testing.T, s *setup, service string) *syncBuffer {
 	require.NoError(t, cmd.Start())
 	lines := bufio.NewScanner(pipe)
 	ready := false
+	// A service that never gets ready fails here with its log, and does not hold the whole run.
+	late := time.AfterFunc(5*time.Minute, func() { _ = cmd.Process.Kill() })
 	for !ready && lines.Scan() {
 		logs.add(lines.Text())
 		ready = strings.Contains(lines.Text(), `"service.ready"`)
 	}
+	late.Stop()
 	drained := make(chan struct{})
 	go func() {
 		defer close(drained)

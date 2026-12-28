@@ -173,21 +173,26 @@ func (k *keyed) count(from string, args ...any) (n int) {
 	return n
 }
 
+// place is where the cache keeps the answer of the key.
+func (k *keyed) place(key string) string {
+	sum := sha256.Sum256([]byte(key))
+	return cache.Key(product, "idem", k.admin, hex.EncodeToString(sum[:]))
+}
+
 // lose takes the key out of the cache, where its answer has to be.
 func (k *keyed) lose(key string) {
 	k.t.Helper()
-	sum := sha256.Sum256([]byte(key))
-	place := cache.Key(product, "idem", k.admin, hex.EncodeToString(sum[:]))
-	_, there, err := k.cache.Get(k.t.Context(), place)
+	_, there, err := k.cache.Get(k.t.Context(), k.place(key))
 	require.NoError(k.t, err)
 	require.True(k.t, there, "the cache does not have the answer of %s", key)
-	require.NoError(k.t, k.cache.Del(k.t.Context(), place))
+	require.NoError(k.t, k.cache.Del(k.t.Context(), k.place(key)))
 }
 
 // broke leaves a key as a service that stopped between the write and the answer, a minute ago.
 func (k *keyed) broke(key string) {
 	k.t.Helper()
-	k.lose(key)
+	// An answer that came from the table is not put back into the cache, so it need not be there.
+	require.NoError(k.t, k.cache.Del(k.t.Context(), k.place(key)))
 	sum := sha256.Sum256([]byte(k.admin + "\n" + key))
 	place := hex.EncodeToString(sum[:])
 	require.Equal(k.t, 1, k.count(answered+"place = ?", place), "the table does not have the answer of %s", key)

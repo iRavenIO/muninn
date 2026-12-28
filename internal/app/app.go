@@ -135,6 +135,8 @@ type program struct {
 	queue    *queue.Conn
 	listener *listener
 	sealer   *sealer.Sealer
+	// limit is the memory of the container, 0 for none.
+	limit    int64
 	install  *install.Reader
 	files    fs.FS
 	settings *settings.Set
@@ -218,6 +220,7 @@ func Run(ctx context.Context, command string) error {
 	if command == Migrate {
 		return p.migrate(ctx)
 	}
+	p.bound(os.DirFS("/"), os.Getenv("GOMEMLIMIT"))
 	return p.serve(ctx)
 }
 
@@ -281,7 +284,7 @@ func (p *program) router() *authz.Router {
 		}
 		mb := func(name string) func() int64 { return func() int64 { return p.settings.Int(name) << 20 } }
 		(&data.Handlers{Gate: gate, QueryTime: ms("muninn.sql.query_ms"), ExecTime: ms("muninn.sql.exec_ms"),
-			TableBytes: mb("muninn.table.max_mb"), MemoryBytes: mb("muninn.sql.cache_mb"),
+			TableBytes: mb("muninn.table.max_mb"), MemoryBytes: p.statementMemory, MemoryBound: p.room,
 			MaxItems: func() int64 { return p.settings.Int("muninn.vectors.max_items") }, Embed: p.embedding()}).Routes(rt)
 	case "index":
 		gate, keys := p.gate(verifier)
@@ -323,6 +326,7 @@ func (p *program) serve(ctx context.Context) error {
 	if err := p.settings.Start(background, p.cache, p.queue); err != nil {
 		return err
 	}
+	p.sayMemory(ctx)
 	id := ids.New("cpy")
 	var ready, stopping atomic.Bool
 	work.Go(func() {
@@ -346,6 +350,9 @@ func (p *program) serve(ctx context.Context) error {
 	metrics := &httpx.Metrics{}
 	if p.gates != nil {
 		metrics.Gauge("muninn_template_failed_total", func() float64 { return float64(p.gates.TemplateFailures()) })
+	}
+	if p.service == "data" {
+		memoryGauges(metrics)
 	}
 	if p.service == "store" {
 		work.Go(func() {

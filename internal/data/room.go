@@ -41,6 +41,11 @@ type waiter struct {
 	ready chan struct{}
 }
 
+// errNeverFits is what needs more than the container can give to one request: waiting does not help.
+func errNeverFits() error {
+	return errs.New("store_unavailable", map[string]any{"reason": "never_fits"})
+}
+
 // place is one statement of a caller, and the memory it has.
 type place struct {
 	r      *room
@@ -71,9 +76,13 @@ func (r *room) enter(caller string) (*place, error) {
 	return &place{r: r, caller: caller, of: of}, nil
 }
 
-// take waits for size bytes of the total, once for each place. A statement that needs more than there is at all gets
-// all of it, and so runs alone.
-func (p *place) take(ctx context.Context, size int64, total func() int64) error {
+// take waits for size bytes of the total, once for each place. A statement that needs more than the total gets all of
+// it, and so runs alone; one that needs more than most, which the container can give to one, is refused at once, as
+// waiting does not help. A most of nil has no end.
+func (p *place) take(ctx context.Context, size int64, total, most func() int64) error {
+	if most != nil && size > most() {
+		return errNeverFits()
+	}
 	r := p.r
 	r.mu.Lock()
 	all := total()

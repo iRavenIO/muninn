@@ -87,3 +87,18 @@ func resident(t *testing.T) int64 {
 	require.NoError(t, err)
 	return n << 10
 }
+
+// In a container the spare pieces stay few also while another file holds pieces.
+func TestSpares_KeptFewWhileOthersAreInUse(t *testing.T) {
+	var s spares
+	held := s.take()
+	var many [][]byte
+	for range 100 {
+		many = append(many, s.take())
+	}
+	s.most = 10
+	s.back(many)
+	require.Len(t, s.free, 10)
+	s.back([][]byte{held})
+	require.Len(t, s.free, 10)
+}

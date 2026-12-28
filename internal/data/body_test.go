@@ -131,7 +131,7 @@ func take(r *room, ctx context.Context, caller string, size int64, total func() 
 	if err != nil {
 		return nil, err
 	}
-	if err := p.take(ctx, size, total); err != nil {
+	if err := p.take(ctx, size, total, nil); err != nil {
 		p.end()
 		return nil, err
 	}

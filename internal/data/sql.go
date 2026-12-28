@@ -119,7 +119,7 @@ func (h *Handlers) reading(r *http.Request, a who.Access, p *place, name string,
 	if err != nil {
 		return err
 	}
-	if err := p.take(ctx, sqlbox.ReadNeed(v.Size)+more, h.statementMemory); err != nil {
+	if err := h.take(ctx, p, sqlbox.ReadNeed(v.Size)+more); err != nil {
 		return err
 	}
 	finish, err := func() (func() error, error) {
@@ -152,7 +152,7 @@ func (h *Handlers) query(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	defer p.end()
-	body, err := h.read(w, r, p, maxQuery)
+	body, err := h.read(w, r, p, maxQuery, false)
 	if err != nil {
 		return err
 	}
@@ -346,7 +346,7 @@ func (h *Handlers) writing(w http.ResponseWriter, r *http.Request) (a who.Access
 		return a, nil, nil, nil, err
 	}
 	if wr, err = a.Write(); err == nil {
-		body, err = h.read(w, r, p, maxExec)
+		body, err = h.read(w, r, p, maxExec, false)
 	}
 	if err != nil {
 		p.end()
@@ -376,7 +376,7 @@ func (h *Handlers) exec(w http.ResponseWriter, r *http.Request) error {
 	if v.N != base {
 		return errs.New("version_conflict", map[string]any{"version": v.N})
 	}
-	if err := p.take(ctx, sqlbox.WriteNeed(v.Size)+bodyNeed(len(body), sqlbox.MaxStatements), h.statementMemory); err != nil {
+	if err := h.take(ctx, p, sqlbox.WriteNeed(v.Size)+bodyNeed(len(body), sqlbox.MaxStatements)); err != nil {
 		return err
 	}
 	var list []sqlbox.Stmt
@@ -440,7 +440,7 @@ func (h *Handlers) create(w http.ResponseWriter, r *http.Request) error {
 	if f := st.At(path); f != nil {
 		return errs.New("version_conflict", map[string]any{"version": f.Newest()})
 	}
-	if err := p.take(ctx, sqlbox.WriteNeed(0)+bodyNeed(len(body), sqlbox.MaxStatements), h.statementMemory); err != nil {
+	if err := h.take(ctx, p, sqlbox.WriteNeed(0)+bodyNeed(len(body), sqlbox.MaxStatements)); err != nil {
 		return err
 	}
 	var list []sqlbox.Stmt

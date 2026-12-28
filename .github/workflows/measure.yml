@@ -47,3 +47,50 @@ jobs:
           name: measured
           path: measured/
           retention-days: 90
+
+  limits:
+    name: In a container of ${{ matrix.limit }} MB, ${{ matrix.code }} code
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        limit: [384, 1024]
+        code: [new, old]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Start the development stack
+        run: |
+          version="$(go list -m -f '{{.Version}}' github.com/iRavenIO/odin)"
+          git clone -q https://github.com/iRavenIO/odin ../odin
+          git -C ../odin checkout -q "${version##*-}"
+          ../odin/dev/up.sh
+      # The code before the limit was read, to show the fault.
+      - name: Build the code before
+        if: matrix.code == 'old'
+        run: |
+          git worktree add -q ../before 9d94cf1
+          (cd ../before && go build -o "$RUNNER_TEMP/before" ./cmd/muninn)
+          echo "MUNINN_MEASURE_PROGRAM=$RUNNER_TEMP/before" >>"$GITHUB_ENV"
+      - name: Measure
+        run: |
+          set -o pipefail
+          mkdir measured
+          MUNINN_MEASURE_LIMIT=${{ matrix.limit }} MUNINN_MEASURE_ATONCE=1536:10000,50000 \
+            MUNINN_MEASURE_FILE="$PWD/measured/rows.jsonl" \
+            go test -count=1 -tags=integration -run '^TestMeasure_AtOnce$' -v -timeout 100m ./internal/app 2>&1 |
+            tee measured/measure.log | grep -E '^ *(\||Answers|---|===|FAIL|ok|PASS)|_test\.go' || { tail -n 100 measured/measure.log; exit 1; }
+          jq -c 'del(.times)' measured/rows.jsonl
+          for f in measured/rows.jsonl.index-*; do cat "$f"; echo; done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: measured-${{ matrix.limit }}-${{ matrix.code }}
+          path: measured/
+          retention-days: 90

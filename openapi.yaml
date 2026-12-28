@@ -4,6 +4,7 @@ info:
   version: "0.0.0"
   license:
     name: Apache-2.0
+  description: "Where a copy runs in a container with a limit of memory, a request that needs more than that container can give to one request is refused at once, on every route: 503 store_unavailable with details.reason never_fits. Waiting does not help: send less, or give the service more memory. 503 store_unavailable with the reason busy is for a request that fits and found no room in time."
 paths:
   /muninn/v1/spaces:
     get:

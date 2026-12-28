@@ -73,6 +73,8 @@ type measuring struct {
 	batch   int
 	firsts  int // how many processes are asked for the first time
 	loaded  int
+	// programs are other programs to run a service with, such as one that puts it into a container.
+	programs map[string]string
 }
 
 // How long the services `data` and `index` take over a collection, what memory, and how good the answers are. The
@@ -159,7 +161,12 @@ func (m *measuring) running(name string, services []string, f func(t *testing.T,
 			if service == "data" {
 				m.base = "http://" + address + "/muninn/v1/spaces/me/"
 			}
+			program := m.s.program
+			if other := m.programs[service]; other != "" {
+				m.s.program = other
+			}
 			logs[service] = start(t, m.s, service)
+			m.s.program = program
 		}
 		f(t, logs)
 	}))

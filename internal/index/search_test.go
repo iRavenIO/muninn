@@ -538,3 +538,46 @@ func TestIndex_AtItsLargestSizeMarksTheSpace(t *testing.T) {
 	w.follow(to)
 	require.False(t, marked())
 }
+
+// In a container of 384 MiB the service `index` has 224 MiB (internal/app). With that it indexes one commit of a space
+// after the other, and an index file of 40 MiB still grows.
+func TestIndex_InASmallContainer(t *testing.T) {
+	w := newWorld(t)
+	w.memory = 224 << 20
+	to := w.copyOf()
+	w.follow(to)
+	size := func() int64 {
+		f := w.state(w.owner).At(domain.SearchFile)
+		require.NotNil(t, f)
+		return f.Versions[len(f.Versions)-1].Size
+	}
+	indexed := func(path, text string) {
+		t.Helper()
+		r := w.commit(w.owner, put(path, []byte(text)))
+		w.follow(to)
+		require.NotEmpty(t, w.index(w.owner).pieces[r[0].File], path)
+		require.Equal(t, w.state(w.owner).Head-1, w.index(w.owner).meta.Commit, path)
+	}
+	indexed("a.md", "first")
+	indexed("b.md", "second")
+	indexed("c.md", "third")
+
+	// Words that are not there twice, so that the index of them is large.
+	n := 0
+	text := func() string {
+		var b strings.Builder
+		for b.Len() < 4<<20-100 {
+			b.WriteString("w" + strconv.FormatInt(int64(n), 36))
+			n++
+			b.WriteString([]string{" ", " ", " ", "\n\n"}[n%4])
+		}
+		return b.String()
+	}
+	for i := 0; size() < 40<<20; i++ {
+		require.Less(t, i, 20)
+		indexed("large"+strconv.Itoa(i)+".txt", text())
+	}
+	was := size()
+	indexed("large.txt", text())
+	require.Greater(t, size(), was)
+}

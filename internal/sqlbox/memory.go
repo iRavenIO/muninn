@@ -17,6 +17,8 @@ type spares struct {
 	mu   sync.Mutex
 	free [][]byte
 	out  int
+	// most is how many spare pieces are kept at any time; 0 is no bound while a piece is in use.
+	most int
 }
 
 const idle = 128 << 20 / pieceSize
@@ -41,9 +43,25 @@ func (s *spares) back(p [][]byte) {
 	defer s.mu.Unlock()
 	s.out -= len(p)
 	s.free = append(s.free, p...)
-	if s.out == 0 && len(s.free) > idle {
-		s.free = append([][]byte(nil), s.free[:idle]...)
+	keep := len(s.free)
+	if s.out == 0 {
+		keep = min(keep, idle)
 	}
+	if s.most > 0 {
+		keep = min(keep, s.most)
+	}
+	if keep < len(s.free) {
+		// Copied: the old list would hold the pieces that go.
+		s.free = append([][]byte(nil), s.free[:keep]...)
+	}
+}
+
+// KeepSpare has the process keep at most this many bytes of empty pieces, also while others are in use. It is for a
+// container, and called before the first file is read.
+func KeepSpare(bytes int64) {
+	pieces.mu.Lock()
+	defer pieces.mu.Unlock()
+	pieces.most = int(bytes / pieceSize)
 }
 
 // InUse is how many bytes the files of the process hold in this moment: 0 when every file and connection is closed.
@@ -51,6 +69,13 @@ func InUse() int64 {
 	pieces.mu.Lock()
 	defer pieces.mu.Unlock()
 	return int64(pieces.out) * pieceSize
+}
+
+// Spare is how many bytes of empty pieces the process keeps.
+func Spare() int64 {
+	pieces.mu.Lock()
+	defer pieces.mu.Unlock()
+	return int64(len(pieces.free)) * pieceSize
 }
 
 var errFull = errors.New("sqlbox: no room")

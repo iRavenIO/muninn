@@ -51,9 +51,6 @@ func takenBefore(r *http.Request) *taken {
 // once: the handler takes what is here. fitted holds the body to what bodies may take together.
 func (h *Handlers) counted(fitted bool) httpx.Counter {
 	return func(w http.ResponseWriter, r *http.Request, most int64) ([]byte, *http.Request, func(), error) {
-		if fitted {
-			most = min(most, h.bodyMemory())
-		}
 		t, began := &taken{}, time.Now()
 		var err error
 		if t.a, t.p, err = h.enter(r); err != nil {
@@ -62,7 +59,7 @@ func (h *Handlers) counted(fitted bool) httpx.Counter {
 		t.wr, err = t.a.Write()
 		t.spent = time.Since(began)
 		if err == nil {
-			t.body, err = h.read(w, r, t.p, most)
+			t.body, err = h.read(w, r, t.p, most, fitted)
 		}
 		if err != nil {
 			t.p.end()
@@ -75,13 +72,23 @@ func (h *Handlers) counted(fitted bool) httpx.Counter {
 	}
 }
 
-// read reads the body, of at most most bytes. It counts for p, until p ends, before a byte of it is read: as long as
+// read reads the body, of at most most bytes, and when it is fitted of at most what bodies may take together. It counts for p, until p ends, before a byte of it is read: as long as
 // the request says it is, or as long as it may be.
-func (h *Handlers) read(w http.ResponseWriter, r *http.Request, p *place, most int64) ([]byte, error) {
-	tooLong := errs.New("invalid_request", map[string]any{"max_bytes": most})
+func (h *Handlers) read(w http.ResponseWriter, r *http.Request, p *place, most int64, fitted bool) ([]byte, error) {
+	route := most
+	if fitted {
+		most = min(most, h.bodyMemory())
+	}
+	// A body that the route takes and the container cannot hold is refused as all that never fits.
+	tooLong := func(size int64) error {
+		if size <= route && size > h.bodyBound() {
+			return errNeverFits()
+		}
+		return errs.New("invalid_request", map[string]any{"max_bytes": most})
+	}
 	size := r.ContentLength
 	if size > most {
-		return nil, tooLong
+		return nil, tooLong(size)
 	}
 	// A request that says it has no body takes no memory for one, and so does not queue for it.
 	if size == 0 {
@@ -95,7 +102,7 @@ func (h *Handlers) read(w http.ResponseWriter, r *http.Request, p *place, most i
 		return nil, err
 	}
 	p.body = of
-	if err := of.take(r.Context(), size, h.bodyMemory); err != nil {
+	if err := of.take(r.Context(), size, h.bodyMemory, h.bodyBound); err != nil {
 		return nil, err
 	}
 	// Else a body that never comes would keep its place for ever.
@@ -107,7 +114,7 @@ func (h *Handlers) read(w http.ResponseWriter, r *http.Request, p *place, most i
 		return nil, errs.New("invalid_request")
 	}
 	if int64(b.Len()) > size {
-		return nil, tooLong
+		return nil, tooLong(int64(b.Len()))
 	}
 	_ = control.SetReadDeadline(time.Time{})
 	return b.Bytes(), nil

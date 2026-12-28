@@ -171,7 +171,7 @@ func (h *Handlers) searching(ctx context.Context, r *http.Request, a who.Access,
 		return err
 	}
 	for round := 1; ; round++ {
-		if err = p.take(ctx, s.Memory(s.Width)+more(s), h.statementMemory); err == nil {
+		if err = h.take(ctx, p, s.Memory(s.Width)+more(s)); err == nil {
 			err = f(s, head)
 		}
 		if err == nil || round == readRounds || ctx.Err() != nil {
@@ -268,7 +268,7 @@ func (h *Handlers) nearest(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	defer p.end()
-	body, err := h.read(w, r, p, maxNearBody)
+	body, err := h.read(w, r, p, maxNearBody, false)
 	if err != nil {
 		return err
 	}
@@ -299,7 +299,7 @@ func (h *Handlers) nearest(w http.ResponseWriter, r *http.Request) error {
 				return err
 			}
 			q.vector = asked.list[0]
-			if err := p.take(ctx, s.Memory(s.Width)+more(s), h.statementMemory); err != nil {
+			if err := h.take(ctx, p, s.Memory(s.Width)+more(s)); err != nil {
 				return err
 			}
 		}
@@ -410,7 +410,7 @@ func (h *Handlers) changing(w http.ResponseWriter, r *http.Request, most int64) 
 	}
 	spent = time.Since(began)
 	if err == nil && most > 0 {
-		body, err = h.read(w, r, p, min(most, h.bodyMemory()))
+		body, err = h.read(w, r, p, most, true)
 	}
 	if err != nil {
 		p.end()
@@ -509,14 +509,14 @@ func (h *Handlers) add(ctx context.Context, r *http.Request, wr *who.Writer, p *
 func (h *Handlers) addTo(ctx context.Context, r *http.Request, wr *who.Writer, p *place, s *vec.Set, head uint64, do adding) (written, error) {
 	// The ids first: how many bytes they have decides what the rest needs. Between the two takes nothing is held but
 	// their hashes, 16 bytes for each row, so that nobody waits for memory while keeping it from others.
-	if err := p.take(ctx, s.LoadNeed(), h.statementMemory); err != nil {
+	if err := h.take(ctx, p, s.LoadNeed()); err != nil {
 		return written{}, err
 	}
 	if err := s.Load(ctx); err != nil {
 		return written{}, err
 	}
 	p.keep(0)
-	if err := p.take(ctx, s.LoadNeed()+do.need(s), h.statementMemory); err != nil {
+	if err := h.take(ctx, p, s.LoadNeed()+do.need(s)); err != nil {
 		return written{}, err
 	}
 	if err := do.read(s); err != nil {
@@ -540,7 +540,7 @@ func (h *Handlers) addTo(ctx context.Context, r *http.Request, wr *who.Writer, p
 	parts := []segment{g}
 	var marks int64 // how large the segments are at most that only say what is gone
 	if len(g.items) == 0 {
-		if parts, marks, err = h.marks(g.gone, wr.FileBytes()); err != nil {
+		if parts, marks, err = h.marks(p, g.gone, wr.FileBytes()); err != nil {
 			return written{}, err
 		}
 	}
@@ -573,7 +573,7 @@ func (h *Handlers) addTo(ctx context.Context, r *http.Request, wr *who.Writer, p
 
 // marks shares the ids that a deletion found out among segments that a file can hold, all for one commit. When it is
 // more than one commit or the memory takes, nothing is deleted: fewer at a time go. bytes is the most that they take.
-func (h *Handlers) marks(gone []string, fileBytes int64) (parts []segment, bytes int64, err error) {
+func (h *Handlers) marks(p *place, gone []string, fileBytes int64) (parts []segment, bytes int64, err error) {
 	var ids int64
 	for _, list := range vec.Split(gone, min(maxMarks, fileBytes)) {
 		var n int64
@@ -584,7 +584,12 @@ func (h *Handlers) marks(gone []string, fileBytes int64) (parts []segment, bytes
 		bytes += vec.Most(0, 0, len(list), n)
 		parts = append(parts, segment{gone: list})
 	}
-	if len(parts) > domain.MaxChanges || ids+sqlbox.FillNeed(bytes) > h.statementMemory() {
+	need := ids + sqlbox.FillNeed(bytes)
+	if need > h.statementBound(p) {
+		// As for a search: more than the container can give to one request.
+		return nil, 0, errNeverFits()
+	}
+	if len(parts) > domain.MaxChanges || need > h.statementMemory() {
 		return nil, 0, errs.New("invalid_request", map[string]any{"field": "filter", "reason": "too_many"})
 	}
 	return parts, bytes, nil

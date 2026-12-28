@@ -25,6 +25,26 @@ In use as a part of Odin.
 
 Known limits: every search reads the whole index of the space, so many searches of one very large space at once take much memory. On a machine with 4 processors and 16 GB, with 100,000 items of 1,536 numbers and 32 users searching at once, 25 of 200 searches were refused as busy. The process `data` held up to 1,367 MB, more than the 1,024 MB of `muninn.sql.cache_mb` ([`docs/measurements.md`](docs/measurements.md)).
 
+**The memory limit of the container counts too.** At its start a service reads the limit `L` of its cgroup (version 1 or 2). Without one, everything is as the settings say. With one:
+
+| Share | How much | 384 MiB | 1 GiB |
+|---|---|---|---|
+| The program | fixed | 64 MB | 64 MB |
+| Cache of the state | `muninn.state.cache_mb`, at most `L/8` | 48 MB | 128 MB |
+| Sockets to the object store | 16 connections with buffers of 256 KB | 16 MB | 16 MB |
+| Spare memory of SQLite's files | fixed | 32 MB | 32 MB |
+| Room for the garbage collector, in `data` | `L/8` | 48 MB | 128 MB |
+| `data`: all statements and searches together | `muninn.sql.cache_mb`, at most what is left | 176 MB | 656 MB |
+| `data`: the most for one request, body and work | what is left | 176 MB | 656 MB |
+| `index` | all that is left without the room for garbage, whatever `muninn.sql.cache_mb` says | 224 MB | 784 MB |
+
+- A request that needs more than the most for one gets 503 `store_unavailable` with the reason `never_fits`, at once: waiting does not help. One that fits and finds no room in 10 seconds gets the reason `busy`.
+- A statement that writes needs 96 MB and twice the table, so in 384 MiB writes to a table above about 39 MB are refused (`muninn.table.max_mb` is 64 by default).
+- The soft limit of Go's memory is `L` less the sockets and a tenth, unless `GOMEMLIMIT` is set.
+- The services `data` and `index` bound their connections to the object store, except where the environment names a proxy. Then the buffers of the sockets are not bounded.
+- Not counted: the steps of a template, which `data` runs when it opens a space and `index` when it catches up. One step on a large table can take more than what is left.
+- The log says the room at the start (`memory.room`).
+
 ## Notes
 
 A note is a `.md` file as Obsidian writes it. Muninn reads its links, tags and front matter once, when it is written, with its own code: no Markdown or YAML library. Past a bound (4 MiB, 1,000 links, 200 tags, 64 KiB of front matter) the file is stored whole and `refs/{file}/out` says in `unread` what was not read.

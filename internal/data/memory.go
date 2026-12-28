@@ -239,7 +239,7 @@ func (h *Handlers) remembering(w http.ResponseWriter, r *http.Request) (wr *who.
 		return nil, nil, nil, err
 	}
 	if wr, err = a.Write(); err == nil {
-		body, err = h.read(w, r, p, maxMemoryBody)
+		body, err = h.read(w, r, p, maxMemoryBody, false)
 	}
 	if err != nil {
 		p.end()
@@ -509,7 +509,7 @@ func (h *Handlers) recall(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	defer p.end()
-	body, err := h.read(w, r, p, maxDescribeBody)
+	body, err := h.read(w, r, p, maxDescribeBody, false)
 	if err != nil {
 		return err
 	}

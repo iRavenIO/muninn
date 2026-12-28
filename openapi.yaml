@@ -452,7 +452,7 @@ paths:
       description: "All statements in one transaction on the version base, which has to be the newest: else 409 version_conflict with the version. After an error nothing is changed; sql_refused then names the statement by its place, from 0. The values of columns whose name ends in _ref become references of the new version, where they name files that the caller may read."
       parameters:
         - { name: space, in: path, required: true, schema: { type: string }, description: "me, a usr_ id or a spc_ id" }
-        - { name: Idempotency-Key, in: header, required: false, schema: { type: string, minLength: 1, maxLength: 128 }, description: "a repeated request with it gets the first answer" }
+        - { name: Idempotency-Key, in: header, required: false, schema: { type: string, minLength: 1, maxLength: 128 }, description: "a repeat within 24 hours changes nothing again and gets the first answer; changed is null when only the commit is known any more" }
       requestBody:
         required: true
         content:
@@ -550,7 +550,7 @@ paths:
       parameters:
         - { name: space, in: path, required: true, schema: { type: string }, description: "me, a usr_ id or a spc_ id" }
         - { name: collection, in: path, required: true, schema: { type: string }, description: "a col_ id, or path: and the path, percent-encoded with its slashes: the way to delete a damaged collection" }
-        - { name: Idempotency-Key, in: header, required: false, schema: { type: string, minLength: 1, maxLength: 128 }, description: "a repeated request with it gets the first answer" }
+        - { name: Idempotency-Key, in: header, required: false, schema: { type: string, minLength: 1, maxLength: 128 }, description: "a repeat within 24 hours gets the first answer, finishes a removal that broke off, and leaves alone a collection that was made at the path since" }
       responses:
         "200":
           description: the commit
@@ -584,7 +584,7 @@ paths:
       parameters:
         - { name: space, in: path, required: true, schema: { type: string }, description: "me, a usr_ id or a spc_ id" }
         - { name: collection, in: path, required: true, schema: { type: string }, description: "a col_ id" }
-        - { name: Idempotency-Key, in: header, required: false, schema: { type: string, minLength: 1, maxLength: 128 }, description: "a repeated request with it gets the first answer" }
+        - { name: Idempotency-Key, in: header, required: false, schema: { type: string, minLength: 1, maxLength: 128 }, description: "a repeat within 24 hours deletes nothing more and gets the first answer; deleted is null when only the commit is known any more" }
       requestBody:
         required: true
         content:
@@ -595,7 +595,7 @@ paths:
           description: the commit, and how many items were deleted
           content:
             application/json:
-              schema: { type: object, additionalProperties: false, required: [commit, deleted], properties: { commit: { type: integer }, deleted: { type: integer } } }
+              schema: { type: object, additionalProperties: false, required: [commit, deleted], properties: { commit: { type: integer }, deleted: { type: [integer, "null"] } } }
         "default": { $ref: "#/components/responses/Error" }
   /muninn/v1/spaces/{space}/collections/{collection}/query:
     post:
@@ -723,7 +723,7 @@ paths:
       parameters:
         - { name: space, in: path, required: true, schema: { type: string }, description: "me, a usr_ id or a spc_ id" }
         - { name: id, in: path, required: true, schema: { type: string }, description: "a mem_ id" }
-        - { name: Idempotency-Key, in: header, required: false, schema: { type: string, minLength: 1, maxLength: 128 } }
+        - { name: Idempotency-Key, in: header, required: false, schema: { type: string, minLength: 1, maxLength: 128 }, description: "a repeat within 24 hours answers 204 too" }
       responses:
         "204": { description: it is forgotten }
         "default": { $ref: "#/components/responses/Error" }
@@ -766,7 +766,7 @@ paths:
         "default": { $ref: "#/components/responses/Error" }
     post:
       summary: Make a shared space.
-      description: "For a member, or a key, with muninn.shared.manage. name and read are needed. A name that is taken is 409 version_conflict. A group that is not there, or a group that may write and not read, is 400 invalid_request with field, reason and groups. While Muninn cannot tell which groups there are, a list that names groups is 503 store_unavailable. At most 1,000 that are not removed: one more is 400 invalid_request with reason too_many and max. After another error the same request a little later finishes what was begun."
+      description: "For a member, or a key, with muninn.shared.manage. name and read are needed. A name that is taken is 409 version_conflict. While another request makes a space of that name it is 503 store_unavailable with reason busy. A group that is not there, or a group that may write and not read, is 400 invalid_request with field, reason and groups. While Muninn cannot tell which groups there are, a list that names groups is 503 store_unavailable. At most 1,000 that are not removed: one more is 400 invalid_request with reason too_many and max. After another error the same request a little later finishes what was begun."
       requestBody:
         required: true
         content:
@@ -898,6 +898,7 @@ paths:
       description: "For a member, or a key, with muninn.config.write. A step is folder, note, table, collection, sql (path, statements, unless) or move (from, to). No step drops or deletes; a refused one is 400 invalid_request with step and reason."
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: Idempotency-Key, in: header, required: false, schema: { type: string, minLength: 1, maxLength: 128 }, description: "a repeat within 24 hours gets the first answer; with it the answer leaves out the steps" }
       requestBody:
         required: true
         content:
@@ -1566,7 +1567,7 @@ components:
       properties:
         version: { type: integer }
         commit: { type: integer }
-        changed: { type: integer, description: "rows that the statements changed themselves, without those of triggers" }
+        changed: { type: [integer, "null"], description: "rows that the statements changed themselves, without those of triggers" }
     SqlCreate:
       type: object
       additionalProperties: false

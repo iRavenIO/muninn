@@ -206,10 +206,14 @@ type world struct {
 	mode   string
 	queue  *testkit.FakeQueue
 	cache  *testkit.FakeCache
+	kept   *losing // the cache that holds the answers of Idempotency-Keys
 	keys   *keyService
 	// bytes is how large a space may be, and fileBytes how large a file.
 	bytes, fileBytes int64
 }
+
+// losing is a cache that can lose all it has.
+type losing struct{ *testkit.FakeCache }
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
@@ -224,6 +228,7 @@ func newWorld(t *testing.T) *world {
 	yes := func() bool { return true }
 	q := testkit.Queue(issuer.Tenant, clk)
 	w.keys = keys
+	w.kept = &losing{testkit.Cache(clk)}
 	w.queue, w.cache, w.bytes, w.fileBytes = q, c, 1<<30, 100<<20
 	gate := &who.Gate{
 		Spaces: &space.Spaces{Objects: mem, Cache: c, Queue: q, Keys: holder(), Clock: clk, Conditional: yes,
@@ -234,7 +239,7 @@ func newWorld(t *testing.T) *world {
 		MembersAccess: func() string { return w.mode }, ConsentHours: func() int64 { return 24 }, Consents: noConsents{},
 		Templates: &whotest.Templates{}, Deleted: whotest.NobodyDeleted{}, Orders: &whotest.Orders{},
 	}
-	router := authz.NewRouter(authz.Deps{Limits: httpx.Limits{Product: "muninn", Cache: c, Clock: clk, Proxies: 1},
+	router := authz.NewRouter(authz.Deps{Limits: httpx.Limits{Product: "muninn", Cache: w.kept, Clock: clk, Proxies: 1},
 		BaseURL: issuer.Base, InstallState: func(context.Context) (string, error) { return "installed", nil },
 		Verifier: issuer.Verifier()})
 	w.h = &Handlers{Gate: gate, QueryTime: func() time.Duration { return 30 * time.Second },

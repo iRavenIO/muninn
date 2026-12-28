@@ -205,7 +205,7 @@ func (t *Templates) CheckNext(_ context.Context, _ [][]domain.Step, steps []doma
 }
 
 // AddVersion implements who.Templates.
-func (t *Templates) AddVersion(_ context.Context, id string, v domain.TemplateVersion) (done bool, err error) {
+func (t *Templates) AddVersion(_ context.Context, id string, v domain.TemplateVersion, _ string) (done bool, err error) {
 	err = t.do("add_version", func() error {
 		r, ok := t.rows[id]
 		if !ok || slices.ContainsFunc(r.Versions, func(x domain.TemplateVersion) bool {

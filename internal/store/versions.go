@@ -68,6 +68,9 @@ func (h *Handlers) addVersion(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if r.Header.Get("Idempotency-Key") != "" {
+		v.Steps = nil // the answer is kept for a repeat, and that is no place for what a template holds
+	}
 	return httpx.JSON(w, http.StatusCreated, oneVersion(v))
 }
 

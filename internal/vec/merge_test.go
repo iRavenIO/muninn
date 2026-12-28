@@ -250,6 +250,31 @@ func TestMerge_WhatIsGoneIsGone(t *testing.T) {
 	}
 }
 
+// A segment without a row is what a deletion leaves that matched nothing. It says nothing, and merges take it away.
+func TestMerge_SegmentsWithoutARow(t *testing.T) {
+	s := newShelf(t)
+	s.collection("a", 1)
+	s.segmentOf(t, "a", []Item{one(t, "x", 1)})
+	for range manySmall {
+		s.segmentOf(t, "a", nil)
+	}
+	set := s.loaded("a")
+	before := answers(t, set, 0)
+	require.Len(t, before, 1)
+	dead, _ := set.Dead()
+	require.Zero(t, dead)
+	w, crowded := set.Folder.Crowded(Bounds{Rows: 1000, Bytes: 1 << 20})
+	require.True(t, crowded)
+	require.Equal(t, Window{0, manySmall}, w)
+
+	m := s.merge(t, "a", Window{1, manySmall})
+	require.Nil(t, m.File, "nothing of them is needed")
+	require.Len(t, m.Replaced, manySmall)
+	after := s.loaded("a")
+	require.Len(t, after.Folder.Segments, 1)
+	require.Equal(t, before, answers(t, after, 0))
+}
+
 // The writer learns of a failed read by its context alone, which ends after the error is kept: were the rows ended
 // before, it could put its own finding in the place of the reader's.
 func TestMerge_ReadersErrorWins(t *testing.T) {

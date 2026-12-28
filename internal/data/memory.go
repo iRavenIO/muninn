@@ -416,6 +416,10 @@ func (h *Handlers) forgetting(r *http.Request) (wr *who.Writer, p *place, err er
 
 // forget purges an item with all its versions, and every other file that says it is that item, those in the trash too.
 func (h *Handlers) forget(w http.ResponseWriter, r *http.Request) error {
+	key, err := idemKey(r)
+	if err != nil {
+		return err
+	}
 	wr, p, err := h.forgetting(r)
 	if err != nil {
 		return err
@@ -427,6 +431,23 @@ func (h *Handlers) forget(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
+		var opts []space.Option
+		if key != "" {
+			// Asked after the state was read: a repeat that finds the item gone by the first request finds its key too.
+			request := asked(r, []byte(r.PathValue("id")))
+			_, results, done, err := wr.Repeated(ctx, key, request)
+			if err != nil {
+				return err
+			}
+			if done {
+				var files []string
+				for _, one := range results {
+					files = append(files, one.File)
+				}
+				return forgotten(ctx, w, wr, files)
+			}
+			opts = append(opts, space.IdempotentAs(key, request))
+		}
 		var changes []space.Change
 		var files []string
 		for _, f := range st.Files {
@@ -437,19 +458,27 @@ func (h *Handlers) forget(w http.ResponseWriter, r *http.Request) error {
 		if len(changes) == 0 {
 			return noFile()
 		}
-		_, _, err = wr.Commit(ctx, changes)
-		if errs.Is(err, "version_conflict") && try < rounds {
-			continue
+		_, _, err = wr.Commit(ctx, changes, opts...)
+		if errs.Is(err, "version_conflict") {
+			if try < rounds {
+				continue
+			}
+			err = busy() // a repeat may do it, so this is no answer to keep
 		}
 		if err != nil {
 			return err
 		}
-		if err := wr.Forget(ctx, files); err != nil {
-			// The item is gone from the space. Its objects go with the next look for what nothing names.
-			logx.Event(ctx, "muninn.memory.objects_left", logx.Count(len(files)))
-		}
-		return httpx.NoContent(w)
+		return forgotten(ctx, w, wr, files)
 	}
+}
+
+// forgotten removes the objects of the files that a commit purged, and answers.
+func forgotten(ctx context.Context, w http.ResponseWriter, wr *who.Writer, files []string) error {
+	if err := wr.Forget(ctx, files); err != nil {
+		// The item is gone from the space. Its objects go with the next look for what nothing names.
+		logx.Event(ctx, "muninn.memory.objects_left", logx.Count(len(files)))
+	}
+	return httpx.NoContent(w)
 }
 
 func (h *Handlers) memories(w http.ResponseWriter, r *http.Request) error {

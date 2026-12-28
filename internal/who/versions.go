@@ -5,12 +5,16 @@ package who
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/iRavenIO/muninn/internal/domain"
 	"github.com/iRavenIO/muninn/internal/space"
 	"github.com/iRavenIO/odin/pkg/credential"
 	"github.com/iRavenIO/odin/pkg/errs"
+	"github.com/iRavenIO/odin/pkg/ids"
+	"github.com/iRavenIO/odin/pkg/once"
 )
 
 const versionKind = "template"
@@ -102,6 +106,14 @@ func (g *Gate) AddVersion(ctx context.Context, c credential.Caller, id string, s
 	if err != nil {
 		return none, err
 	}
+	if name, ok := once.Found(ctx); ok {
+		// An earlier run of this request made it and broke off.
+		var n int
+		if _, err := fmt.Sscanf(strings.TrimPrefix(name, id), "/%d/", &n); err != nil {
+			return none, errs.New("internal_error")
+		}
+		return versionOf(t, n)
+	}
 	if _, there := inState(t, domain.VersionDraft); there {
 		return none, invalid("version", "draft_there")
 	}
@@ -113,7 +125,7 @@ func (g *Gate) AddVersion(ctx context.Context, c credential.Caller, id string, s
 	if v.Revision, err = domain.RevisionOf(steps, corrects); err != nil {
 		return none, err
 	}
-	done, err := g.Templates.AddVersion(ctx, id, v)
+	done, err := g.Templates.AddVersion(ctx, id, v, fmt.Sprintf("%s/%d/%s", id, n, ids.New("run")))
 	if err == nil && !done {
 		err = invalid("version", "draft_there")
 	}

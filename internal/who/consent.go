@@ -2,6 +2,7 @@ package who
 
 import (
 	"context"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/iRavenIO/odin/pkg/errs"
 	"github.com/iRavenIO/odin/pkg/httpx"
 	"github.com/iRavenIO/odin/pkg/ids"
+	"github.com/iRavenIO/odin/pkg/once"
 	"github.com/iRavenIO/odin/pkg/queue"
 )
 
@@ -74,6 +76,17 @@ func (g *Gate) Ask(ctx context.Context, c credential.Caller, user, reason string
 	if _, err := g.published(ctx, user); err != nil {
 		return none, err
 	}
+	if id, ok := once.Found(ctx); ok {
+		// An earlier run of this request broke off after it had made this one, perhaps before it told anybody.
+		kept, found, err := g.Consents.Get(ctx, user, id)
+		if err == nil && !found {
+			err = errs.New("not_found")
+		}
+		if err == nil && kept.State == domain.Asked {
+			g.tellAsked(ctx, kept)
+		}
+		return kept, err
+	}
 	now := g.Clock.Now().UTC()
 	r := domain.AccessRequest{ID: ids.New(domain.GrantPrefix), User: user, Member: c.User, Reason: reason,
 		State: domain.Asked, AskedAt: now.Truncate(time.Millisecond)}
@@ -82,13 +95,18 @@ func (g *Gate) Ask(ctx context.Context, c credential.Caller, user, reason string
 		return none, err
 	}
 	if kept.ID == r.ID {
-		actor := queue.Actor{Kind: "user", ID: c.User}
-		g.tell(ctx, accessRequested, actor, user, map[string]any{"space": user, "member": c.User})
-		g.tell(ctx, mailSend, actor, user, map[string]any{"id": ids.New("mlr"), "template": mailAsked,
-			"to": map[string]any{"user": user}, "data": map[string]any{"link": g.BaseURL + "/access"},
-			"expires_at": now.Add(mailLife).Format(timeForm)})
+		g.tellAsked(ctx, kept)
 	}
 	return kept, nil
+}
+
+// tellAsked tells of a new request. The id of the mail is that of the request, so that telling twice is one mail.
+func (g *Gate) tellAsked(ctx context.Context, r domain.AccessRequest) {
+	actor := queue.Actor{Kind: "user", ID: r.Member}
+	g.tell(ctx, accessRequested, actor, r.User, map[string]any{"space": r.User, "member": r.Member})
+	g.tell(ctx, mailSend, actor, r.User, map[string]any{"id": "mlr" + strings.TrimPrefix(r.ID, domain.GrantPrefix), "template": mailAsked,
+		"to": map[string]any{"user": r.User}, "data": map[string]any{"link": g.BaseURL + "/access"},
+		"expires_at": r.AskedAt.Add(mailLife).Format(timeForm)})
 }
 
 // Asked lists what members asked of the user, newest first.

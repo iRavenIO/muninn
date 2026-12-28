@@ -386,7 +386,7 @@ func TestTemplateVersions_Statements(t *testing.T) {
 	add := func(v, corrects int) bool {
 		t.Helper()
 		made, err := table.AddVersion(t.Context(), id, domain.TemplateVersion{Version: v, State: domain.VersionDraft, MadeBy: "usr_x",
-			MadeAt: at, Steps: note("b.md"), Corrects: corrects})
+			MadeAt: at, Steps: note("b.md"), Corrects: corrects}, "")
 		require.NoError(t, err)
 		return made
 	}
@@ -489,7 +489,7 @@ func TestTemplateVersions_ChangedBeforeTheStatement(t *testing.T) {
 	add := func(v, corrects int) {
 		t.Helper()
 		made, err := table.AddVersion(t.Context(), id, domain.TemplateVersion{Version: v, State: domain.VersionDraft, MadeBy: "usr_x",
-			MadeAt: at, Steps: note("b.md"), Corrects: corrects})
+			MadeAt: at, Steps: note("b.md"), Corrects: corrects}, "")
 		require.NoError(t, err)
 		require.True(t, made)
 	}

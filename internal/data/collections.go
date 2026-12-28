@@ -461,6 +461,7 @@ type segment struct {
 type written struct {
 	commit uint64
 	count  int
+	again  bool // an earlier request with the same key did it, and count is not known
 }
 
 // adding is a request that writes one more segment to a collection.
@@ -526,20 +527,24 @@ func (h *Handlers) addTo(ctx context.Context, r *http.Request, wr *who.Writer, p
 		// Before anything is asked of the collection: a repeat is answered also when there would be no room for it now.
 		n, _, done, err := wr.Repeated(ctx, do.key, do.request)
 		if err != nil || done {
-			return written{commit: n}, err
+			return written{commit: n, again: done}, err
 		}
 	}
 	g, err := do.next(ctx, s)
 	if err != nil {
 		return written{}, err
 	}
-	out := written{head, len(g.items) + len(g.gone)}
-	if out.count == 0 {
+	out := written{commit: head, count: len(g.items) + len(g.gone)}
+	if out.count == 0 && do.key == "" {
 		return out, nil
 	}
 	parts := []segment{g}
 	var marks int64 // how large the segments are at most that only say what is gone
-	if len(g.items) == 0 {
+	if out.count == 0 {
+		// Nothing matched, and a repeat is not to look again: its key needs a commit, and a commit needs a change. This
+		// is a segment without a row, which the next merge takes away. It touches no file that others write.
+		marks = vec.Most(0, 0, 0, 0)
+	} else if len(g.items) == 0 {
 		if parts, marks, err = h.marks(p, g.gone, wr.FileBytes()); err != nil {
 			return written{}, err
 		}
@@ -672,6 +677,10 @@ func (h *Handlers) putItems(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (h *Handlers) deleteItems(w http.ResponseWriter, r *http.Request) error {
+	key, err := idemKey(r)
+	if err != nil {
+		return err
+	}
 	wr, p, body, spent, err := h.changing(w, r, maxDeleteBody)
 	if err != nil {
 		return err
@@ -724,10 +733,13 @@ func (h *Handlers) deleteItems(w http.ResponseWriter, r *http.Request) error {
 		}
 		return segment{gone: gone}, nil
 	}
-	out, err := h.add(ctx, r, wr, p, adding{segments: cmp.Or(h.maxSegments, maxSegments) + moreMarks, need: need,
+	out, err := h.add(ctx, r, wr, p, adding{key: key, request: asked(r, body), segments: cmp.Or(h.maxSegments, maxSegments) + moreMarks, need: need,
 		read: func(*vec.Set) error { return nil }, next: next})
 	if err != nil {
 		return told(err)
+	}
+	if out.again {
+		return httpx.JSON(w, http.StatusOK, map[string]any{"commit": out.commit, "deleted": nil})
 	}
 	return httpx.JSON(w, http.StatusOK, map[string]any{"commit": out.commit, "deleted": out.count})
 }
@@ -870,6 +882,10 @@ func (h *Handlers) made(ctx context.Context, wr *who.Writer, file string) (descr
 }
 
 func (h *Handlers) deleteCollection(w http.ResponseWriter, r *http.Request) error {
+	key, err := idemKey(r)
+	if err != nil {
+		return err
+	}
 	wr, p, _, spent, err := h.changing(w, r, 0)
 	if err != nil {
 		return err
@@ -882,11 +898,35 @@ func (h *Handlers) deleteCollection(w http.ResponseWriter, r *http.Request) erro
 		if err != nil {
 			return told(err)
 		}
+		var before uint64
+		done := false
+		var opts []space.Option
+		if key != "" {
+			// Asked after the state was read: a repeat that finds the collection gone by the first request finds its key too.
+			request := asked(r, nil)
+			var results []domain.Result
+			if before, results, done, err = wr.Repeated(ctx, key, request); err != nil {
+				return told(err)
+			}
+			if done {
+				var purged []string
+				for _, one := range results {
+					purged = append(purged, one.File) // one that is still there is left alone
+				}
+				removeObjects(ctx, wr, purged)
+			} else {
+				opts = append(opts, space.IdempotentAs(key, request))
+			}
+		}
 		f, err := h.folder(ctx, &wr.Reader, st, r.PathValue("collection"), true)
+		if done && (errs.Is(err, "file_not_found") || err == nil && f.Live()) {
+			// It is gone. One that lives at the same path was made since, and is not what this request was about.
+			return httpx.JSON(w, http.StatusOK, map[string]any{"commit": before})
+		}
 		if err != nil {
 			return told(err)
 		}
-		n, err := h.clear(ctx, r, wr, f)
+		n, err := h.clear(ctx, r, wr, f, opts...)
 		if errors.Is(err, errChanged) {
 			continue
 		}
@@ -898,10 +938,19 @@ func (h *Handlers) deleteCollection(w http.ResponseWriter, r *http.Request) erro
 	return errs.New("store_unavailable", map[string]any{"reason": "busy"})
 }
 
+// removeObjects removes the objects of files that a commit purged.
+func removeObjects(ctx context.Context, wr *who.Writer, purged []string) {
+	if err := wr.Forget(ctx, purged); err != nil {
+		// The files are gone from the space. Their objects go with the next look for what nothing names.
+		logx.Event(ctx, "muninn.collection.objects_left", logx.Count(len(purged)))
+	}
+}
+
 // clear removes a collection, or what is left of one. One commit holds 100 changes. When there are more files, the
 // first commit puts the description into the trash, and from then on nobody finds the collection, whatever happens to
 // the commits after it. The description itself goes with the last one: until then it says whose files these are.
-func (h *Handlers) clear(ctx context.Context, r *http.Request, wr *who.Writer, f vec.Folder) (uint64, error) {
+// The options, which hold the key of the request, are for the first commit.
+func (h *Handlers) clear(ctx context.Context, r *http.Request, wr *who.Writer, f vec.Folder, opts ...space.Option) (uint64, error) {
 	for {
 		files := f.Files()
 		if f.File != nil {
@@ -920,19 +969,17 @@ func (h *Handlers) clear(ctx context.Context, r *http.Request, wr *who.Writer, f
 			changes = append(changes, space.Change{Op: domain.OpPurge, FileID: file.ID, Base: file.Newest()})
 			purged = append(purged, file.ID)
 		}
-		n, _, err := wr.Commit(r.Context(), changes, space.InCollections, space.While(func(st *domain.State) error {
+		n, _, err := wr.Commit(r.Context(), changes, append(opts, space.InCollections, space.While(func(st *domain.State) error {
 			if !vec.FolderAt(st, f.Path).Same(f) {
 				return errChanged
 			}
 			return nil
-		}))
+		}))...)
 		if err != nil {
 			return 0, err
 		}
-		if err := wr.Forget(r.Context(), purged); err != nil {
-			// The files are gone from the space. Their objects go with the next look for what nothing names.
-			logx.Event(ctx, "muninn.collection.objects_left", logx.Count(len(purged)))
-		}
+		opts = nil
+		removeObjects(r.Context(), wr, purged)
 		if last {
 			return n, nil
 		}

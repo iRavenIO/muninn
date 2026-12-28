@@ -207,9 +207,9 @@ func TestShared_Add_BrokenBetween(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, list, 1, "the member's own space and no other")
 
-	// At once it may still be under way.
+	// At once it may still be under way. That is no conflict: the same request is to be tried again.
 	_, err = w.g.AddShared(t.Context(), w.admin, named("s", true, nil, nil))
-	refused(t, err, "version_conflict")
+	refused(t, err, "store_unavailable")
 	require.NoError(t, w.g.SweepShared(t.Context()))
 	require.True(t, w.table.Held(id).Making, "a sweep leaves what may be under way")
 

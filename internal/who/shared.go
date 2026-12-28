@@ -21,6 +21,7 @@ import (
 	"github.com/iRavenIO/odin/pkg/errs"
 	"github.com/iRavenIO/odin/pkg/ids"
 	"github.com/iRavenIO/odin/pkg/logx"
+	"github.com/iRavenIO/odin/pkg/once"
 	"github.com/iRavenIO/odin/pkg/queue"
 )
 
@@ -147,6 +148,10 @@ func invalid(field, reason string, more ...any) error {
 	return errs.New("invalid_request", d)
 }
 
+// beingMade is the answer while another request makes a space of that name. A repeat may finish it, so it is no answer
+// to keep for an Idempotency-Key, as a conflict would be.
+func beingMade() error { return errs.New("store_unavailable", map[string]any{"reason": "busy"}) }
+
 func taken() error {
 	return errs.New("version_conflict", map[string]any{"field": "name", "reason": "taken"})
 }
@@ -233,6 +238,10 @@ func (g *Gate) AddShared(ctx context.Context, c credential.Caller, r domain.Shar
 	if r.Read == nil && r.Everyone == nil {
 		return none, invalid("read", "missing")
 	}
+	if name, ok := once.Found(ctx); ok {
+		id, _, _ := strings.Cut(name, "/") // it made the space, or took over the one of another request
+		return g.foundShared(ctx, id, actorOf(c))
+	}
 	now := g.Clock.Now()
 	row, err := g.merge(ctx, domain.SharedRow{SharedSpace: domain.SharedSpace{ID: ids.New(domain.SpacePrefix),
 		Version: 1, Read: []string{}, Write: []string{}}, CreatedBy: actorOf(c).ID, CreatedAt: now, UpdatedAt: now,
@@ -269,15 +278,16 @@ func (g *Gate) AddShared(ctx context.Context, c credential.Caller, r domain.Shar
 		} else if err != nil {
 			return none, err
 		}
-	case !old.Making || old.Deleted || now.Sub(old.UpdatedAt) < finishAfter,
-		r.TemplateID != nil && *r.TemplateID != old.TemplateID:
+	case !old.Making || old.Deleted, r.TemplateID != nil && *r.TemplateID != old.TemplateID:
 		return none, taken()
+	case now.Sub(old.UpdatedAt) < finishAfter:
+		return none, beingMade()
 	default:
 		row.ID, row.Version, row.CreatedBy, row.CreatedAt = old.ID, old.Version+1, old.CreatedBy, old.CreatedAt
 		row.TemplateID = old.TemplateID // the space may have been begun with it
 		var done bool
 		if done, err = g.Table.Update(ctx, row, old.Version); err == nil && !done {
-			return none, taken()
+			return none, beingMade()
 		}
 	}
 	if errors.Is(err, domain.ErrNameTaken) {
@@ -291,6 +301,26 @@ func (g *Gate) AddShared(ctx context.Context, c credential.Caller, r domain.Shar
 	}
 	row.Making = false
 	g.audit(ctx, actorOf(c), sharedKind, row.ID)
+	return row, nil
+}
+
+// foundShared answers with the space that an earlier run of the same request made before it broke off, and finishes it
+// if it has no header yet.
+func (g *Gate) foundShared(ctx context.Context, id string, actor queue.Actor) (domain.SharedRow, error) {
+	row, found, err := g.Table.Row(ctx, id)
+	if err != nil {
+		return domain.SharedRow{}, err
+	}
+	if !found || row.Deleted {
+		return domain.SharedRow{}, notVisible()
+	}
+	if row.Making {
+		if err := g.finishShared(ctx, row, actor); err != nil {
+			return domain.SharedRow{}, err
+		}
+		row.Making = false
+		g.audit(ctx, actor, sharedKind, id)
+	}
 	return row, nil
 }
 

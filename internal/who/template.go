@@ -14,6 +14,7 @@ import (
 	"github.com/iRavenIO/odin/pkg/credential"
 	"github.com/iRavenIO/odin/pkg/errs"
 	"github.com/iRavenIO/odin/pkg/ids"
+	"github.com/iRavenIO/odin/pkg/once"
 )
 
 // Templates is the tables of templates and their versions.
@@ -34,7 +35,7 @@ type Templates interface {
 	Update(ctx context.Context, t domain.Template, was int64) (bool, error)
 	// AddVersion keeps a new draft; SetSteps writes its steps; Move takes a version from one state to another, and one
 	// that becomes active makes the active one past. Each gives false when the states are not as said.
-	AddVersion(ctx context.Context, id string, v domain.TemplateVersion) (bool, error)
+	AddVersion(ctx context.Context, id string, v domain.TemplateVersion, name string) (bool, error)
 	SetSteps(ctx context.Context, ref domain.TemplateRef, steps []domain.Step, corrects int, at time.Time, was string) (bool, error)
 	Move(ctx context.Context, ref domain.TemplateRef, from, to string, at time.Time, was string) (bool, error)
 	// Count writes how many spaces have reached a version and how many it failed for.
@@ -128,6 +129,9 @@ func templateName(in string) (string, error) {
 // AddTemplate makes a template with its version 1, active at once. Everything in it is tried before it is stored.
 func (g *Gate) AddTemplate(ctx context.Context, c credential.Caller, r domain.TemplateRequest) (domain.Template, error) {
 	var none domain.Template
+	if id, ok := once.Found(ctx); ok {
+		return g.template(ctx, id)
+	}
 	if r.Name == nil {
 		return none, invalid("name", "missing")
 	}

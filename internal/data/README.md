@@ -23,6 +23,7 @@ The routes of the service `data`. Tables (`sql/query`, `sql/exec`, `sql/schema` 
 
 ## Rules
 
+- An `Idempotency-Key` goes into the commit of its change. No table keeps it: a write to a space needs no leader of rqlite.
 - A handler reaches a space only through the gate, and a table only through `internal/sqlbox`.
 - Access first, then `room.enter`, a place for the body before a byte of it is read, the file it names, `place.take`, and only then the rest of the body and the file. The file is overwritten before the answer is sent.
 - The access record says that a table was queried, never the statement.

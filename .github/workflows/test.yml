@@ -48,7 +48,20 @@ jobs:
           git clone -q https://github.com/iRavenIO/odin ../odin
           git -C ../odin checkout -q "${version##*-}"
           ../odin/dev/up.sh
-      - run: make itest
+      # A test that finds no stack is skipped. Here the stack is there, so a skipped test is a failure, unless it is
+      # named here with its reason:
+      #   TestMeasure_AtOnce        a measurement, run by measure.yml
+      #   TestReindex_TheWholeWay   needs the program of the release before (MUNINN_OLD_PROGRAM)
+      - name: make itest
+        shell: bash
+        run: |
+          make itest 2>&1 | tee ../itest.log
+          skipped="$(sed -n 's/^ *--- SKIP: \([^ ]*\).*/\1/p' ../itest.log |
+            grep -vxF -e TestMeasure_AtOnce -e TestReindex_TheWholeWay || true)"
+          if [ -n "$skipped" ]; then
+            printf 'skipped, and not named as skipped on purpose:\n%s\n' "$skipped"
+            exit 1
+          fi
       - name: What the stack said
         if: failure()
         run: docker compose -f ../odin/dev/compose.yaml logs --tail 200

@@ -135,7 +135,11 @@ type TemplateStart struct {
 // MaxTemplates is how many templates an installation has. They are made by hand.
 const MaxTemplates = 100
 
-// ErrTooMany is a template past MaxTemplates.
+// MaxShared is how many shared spaces that are not removed an installation has. They are made by hand, and a listing
+// reads no more.
+const MaxShared = 1000
+
+// ErrTooMany is a template past MaxTemplates, or a shared space past MaxShared.
 var ErrTooMany = errorString("domain: there are too many")
 
 // TemplateRequest is what somebody asks a template to be; a field left nil stays as it is.

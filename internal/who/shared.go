@@ -264,6 +264,8 @@ func (g *Gate) AddShared(ctx context.Context, c credential.Caller, r domain.Shar
 		}
 		if err := g.Table.Insert(ctx, row); errors.Is(err, domain.ErrNameTaken) {
 			return none, taken()
+		} else if errors.Is(err, domain.ErrTooMany) {
+			return none, errs.New("invalid_request", map[string]any{"reason": "too_many", "max": domain.MaxShared})
 		} else if err != nil {
 			return none, err
 		}

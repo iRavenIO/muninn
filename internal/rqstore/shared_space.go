@@ -15,8 +15,8 @@ type SharedSpaces struct{ s *Store }
 // SharedSpaces gives that table.
 func (s *Store) SharedSpaces() SharedSpaces { return SharedSpaces{s} }
 
-// most is how many shared spaces a listing reads: they are made by hand, one at a time.
-const most = 1000
+// most is how many shared spaces a listing reads: no more are made.
+const most = domain.MaxShared
 
 const (
 	allUsers      = `"all_users"`
@@ -121,7 +121,7 @@ func taken(err error) error {
 	return err
 }
 
-// Insert keeps a new row.
+// Insert keeps a new row. With most that are not removed it is domain.ErrTooMany.
 func (t SharedSpaces) Insert(ctx context.Context, r domain.SharedRow) error {
 	read, write := encode(r)
 	state := "ready"
@@ -132,12 +132,22 @@ func (t SharedSpaces) Insert(ctx context.Context, r domain.SharedRow) error {
 	if r.TemplateID != "" {
 		template = r.TemplateID
 	}
-	_, err := t.s.db.Exec(ctx, rq.Stmt{SQL: `INSERT INTO muninn_shared_space
+	// Counted in the statement that writes, so that two at once do not both take the last place.
+	got, err := t.s.db.Exec(ctx, rq.Stmt{SQL: `INSERT INTO muninn_shared_space
 		(id, name, description, read, write, template_id, created_by, version, state, tenant_id, created_at, updated_at)
-		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM muninn_shared_space WHERE id = ?)`,
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM muninn_shared_space WHERE id = ?)
+			AND (SELECT count(*) FROM muninn_shared_space
+				WHERE tenant_id = ? AND (deleted_at IS NULL OR state <> 'removed')) < ?`,
 		Args: []any{r.ID, r.Name, r.Description, read, write, template, r.CreatedBy, r.Version, state, t.s.tenant,
-			r.CreatedAt.UnixMilli(), r.UpdatedAt.UnixMilli(), r.ID}})
-	return taken(err)
+			r.CreatedAt.UnixMilli(), r.UpdatedAt.UnixMilli(), r.ID, t.s.tenant, most}})
+	if err != nil || got[0].RowsAffected == 1 {
+		return taken(err)
+	}
+	// Nothing written: there is no place, or a statement that was sent twice finds its own work.
+	if _, found, err := t.Row(ctx, r.ID); err != nil || found {
+		return err
+	}
+	return domain.ErrTooMany
 }
 
 // Update writes the row if it is not deleted and still has the version was. The state is not its to change.

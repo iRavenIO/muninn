@@ -766,7 +766,7 @@ paths:
         "default": { $ref: "#/components/responses/Error" }
     post:
       summary: Make a shared space.
-      description: "For a member, or a key, with muninn.shared.manage. name and read are needed. A name that is taken is 409 version_conflict. A group that is not there, or a group that may write and not read, is 400 invalid_request with field, reason and groups. While Muninn cannot tell which groups there are, a list that names groups is 503 store_unavailable. After another error the same request a little later finishes what was begun."
+      description: "For a member, or a key, with muninn.shared.manage. name and read are needed. A name that is taken is 409 version_conflict. A group that is not there, or a group that may write and not read, is 400 invalid_request with field, reason and groups. While Muninn cannot tell which groups there are, a list that names groups is 503 store_unavailable. At most 1,000 that are not removed: one more is 400 invalid_request with reason too_many and max. After another error the same request a little later finishes what was begun."
       requestBody:
         required: true
         content:

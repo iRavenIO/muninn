@@ -22,6 +22,8 @@ import (
 	"github.com/iRavenIO/odin/pkg/cache"
 	"github.com/iRavenIO/odin/pkg/rq"
 	"github.com/iRavenIO/odin/pkg/testkit"
+	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/require"
 )
 
@@ -204,4 +206,20 @@ func TestServices_StartReadyAndStopOnSIGTERM(t *testing.T) {
 			require.NotContains(t, log.String()+faults.String(), "DATA RACE")
 		})
 	}
+}
+
+// The streams are shared. `migrate` of this program leaves the subjects of the products it does not know of itself: it
+// once took those of Vör away, which could then publish no more.
+func TestMigrate_KeepsTheSubjectsOfOthers(t *testing.T) {
+	s := prepare(t)
+	s.migrate(t)
+
+	nc, err := nats.Connect(testkit.Stack(t).Var("ODIN_QUEUE_URL"))
+	require.NoError(t, err)
+	t.Cleanup(nc.Close)
+	js, err := jetstream.New(nc)
+	require.NoError(t, err)
+	stream, err := js.Stream(t.Context(), events)
+	require.NoError(t, err)
+	require.Contains(t, stream.CachedInfo().Config.Subjects, "odin.vor.>")
 }

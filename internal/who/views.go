@@ -17,6 +17,7 @@ import (
 	"github.com/iRavenIO/odin/pkg/errs"
 	"github.com/iRavenIO/odin/pkg/ids"
 	"github.com/iRavenIO/odin/pkg/logx"
+	"github.com/iRavenIO/odin/pkg/once"
 )
 
 const (
@@ -151,6 +152,9 @@ func (g *Gate) AddView(ctx context.Context, c credential.Caller, route string, p
 	var none domain.View
 	if err := g.signedIn(ctx, c); err != nil {
 		return none, err
+	}
+	if id, ok := once.Found(ctx); ok {
+		return g.view(ctx, id)
 	}
 	now := g.Clock.Now()
 	v := p.apply(domain.View{ID: ids.New(domain.ViewPrefix), Icon: "folder", Everyone: true, CanEdit: true, Enabled: true,

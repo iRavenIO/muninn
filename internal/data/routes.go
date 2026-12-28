@@ -84,7 +84,9 @@ func (h *Handlers) Routes(r *authz.Router) {
 	write := authz.Rule{Permission: "muninn.shared.write", AllowUser: true, UserScope: "muninn.user"}
 	r.Handle("POST /muninn/v1/spaces/{space}/sql/query", h.query, read)
 	r.Handle("GET /muninn/v1/spaces/{space}/sql/schema", h.schema, read)
-	// The answer is kept, not the change: two runs of one statement need not make the same file.
+	// Four routes keep their answer in the cache, for it holds nothing but numbers, and their key in the commit as well:
+	// that is what stops a second change when the cache is lost. No table keeps them: a space is not in a table, and
+	// works without a leader of rqlite.
 	r.Handle("POST /muninn/v1/spaces/{space}/sql/exec", h.exec, write, httpx.Idempotent(), httpx.Body(maxExec), httpx.CountBody(h.counted(false)))
 	// Its answer holds a path, which is not to lie in the cache: the key goes into the commit.
 	r.Handle("POST /muninn/v1/spaces/{space}/sql/create", h.create, write)

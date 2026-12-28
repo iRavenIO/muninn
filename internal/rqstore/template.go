@@ -148,7 +148,8 @@ func (t Templates) Insert(ctx context.Context, r domain.Template) error {
 			Args: []any{r.ID, v.Version, steps, v.State, v.MadeBy, v.MadeAt.UnixMilli(), activated, t.s.tenant, made, updated,
 				r.ID, r.ID, v.Version}})
 	}
-	if _, err := t.s.db.Exec(ctx, list...); err != nil {
+	really := rq.Stmt{SQL: `SELECT 1 FROM muninn_template WHERE id = ?`, Args: []any{r.ID}}
+	if _, err := t.s.make(ctx, r.ID, really, list...); err != nil {
 		return taken(err)
 	}
 	if _, found, err := t.Row(ctx, r.ID); err != nil || found {
@@ -207,14 +208,17 @@ func (t Templates) version(ctx context.Context, ref domain.TemplateRef) (state, 
 	return state, steps, err == nil, err
 }
 
-// AddVersion keeps a new draft. It gives false when the template has one, or a version with that number.
-func (t Templates) AddVersion(ctx context.Context, id string, v domain.TemplateVersion) (bool, error) {
+// AddVersion keeps a new draft. It gives false when the template has one, or a version with that number. name is what
+// the Idempotency-Key of the request remembers it by.
+func (t Templates) AddVersion(ctx context.Context, id string, v domain.TemplateVersion, name string) (bool, error) {
 	steps, err := domain.EncodeSteps(v.Steps)
 	if err != nil {
 		return false, err
 	}
 	at := v.MadeAt.UnixMilli()
-	got, err := t.s.db.Exec(ctx, rq.Stmt{SQL: `INSERT OR IGNORE INTO muninn_template_version
+	really := rq.Stmt{SQL: `SELECT 1 FROM muninn_template_version WHERE template_id = ? AND version = ? AND made_by = ?
+		AND created_at = ?`, Args: []any{id, v.Version, v.MadeBy, at}}
+	got, err := t.s.make(ctx, name, really, rq.Stmt{SQL: `INSERT OR IGNORE INTO muninn_template_version
 		(template_id, version, steps, state, made_by, made_at, tenant_id, created_at, updated_at, corrects)
 		SELECT ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM muninn_template WHERE tenant_id = ? AND id = ?)`,
 		Args: []any{id, v.Version, steps, v.MadeBy, at, t.s.tenant, at, at, v.Corrects, t.s.tenant, id}})

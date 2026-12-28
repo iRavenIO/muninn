@@ -76,7 +76,8 @@ func (h *Handlers) Routes(r *authz.Router) {
 	r.Handle("PATCH /muninn/v1/admin/templates/{id}", h.changeTemplate, config)
 	r.Handle("DELETE /muninn/v1/admin/templates/{id}", h.removeTemplate, config)
 	r.Handle("GET /muninn/v1/admin/templates/{id}/versions", h.templateVersions, see)
-	r.Handle("POST /muninn/v1/admin/templates/{id}/versions", h.addVersion, config, httpx.Body(maxTemplate))
+	r.Handle("POST /muninn/v1/admin/templates/{id}/versions", h.addVersion, config, httpx.Idempotent(), httpx.Body(maxTemplate),
+		httpx.CountBody(h.countedTemplate))
 	r.Handle("PATCH /muninn/v1/admin/templates/{id}/versions/{n}", h.changeVersion, config, httpx.Body(maxTemplate))
 	r.Handle("POST /muninn/v1/admin/templates/{id}/versions/{n}/try", h.tryVersion, config)
 	r.Handle("POST /muninn/v1/admin/templates/{id}/versions/{n}/publish", h.publishVersion, config)

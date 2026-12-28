@@ -27,7 +27,7 @@ The routes of the service `store`. Spaces, files, versions, the trash, commits, 
 ## Rules
 
 - A handler reaches a space only through the gate.
-- A body is streamed both ways. No upload route is `httpx.Idempotent`, which holds a body in memory: the header `Idempotency-Key` goes to the commit.
+- A body is streamed both ways. No upload route is `httpx.Idempotent`, which holds a body in memory: the header `Idempotency-Key` goes to the commit. The routes that write a table keep it in `muninn_request_key`.
 - A download or an archive that fails after its first byte breaks the connection.
 - A waiting request keeps no state and no connection to a store, and ends when the service stops.
 - Waits, downloads and archives are counted for each caller, in each copy of the service.

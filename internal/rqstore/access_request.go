@@ -6,7 +6,10 @@ import (
 	"time"
 
 	"github.com/iRavenIO/muninn/internal/domain"
+	"github.com/iRavenIO/odin/pkg/clock"
 	"github.com/iRavenIO/odin/pkg/errs"
+	"github.com/iRavenIO/odin/pkg/httpx"
+	"github.com/iRavenIO/odin/pkg/once"
 	"github.com/iRavenIO/odin/pkg/rq"
 )
 
@@ -59,12 +62,23 @@ func (s *Store) requests(ctx context.Context, level rq.Level, sql string, args .
 func (s *Store) Ask(ctx context.Context, r domain.AccessRequest) (domain.AccessRequest, error) {
 	at := r.AskedAt.UnixMilli()
 	since := r.AskedAt.Add(-domain.AskAgainAfter).UnixMilli()
-	if _, err := s.db.Exec(ctx, rq.Stmt{SQL: `INSERT INTO muninn_access_request
+	insert := rq.Stmt{SQL: `INSERT INTO muninn_access_request
 		(id, user, member, reason, state, asked_at, tenant_id, created_at, updated_at)
 		SELECT ?, ?, ?, ?, 'asked', ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM muninn_access_request
 			WHERE tenant_id = ? AND (id = ? OR user = ? AND member = ?
 				AND (state = 'asked' OR state = 'refused' AND answered_at > ?)))`,
-		Args: []any{r.ID, r.User, r.Member, r.Reason, at, s.tenant, at, at, s.tenant, r.ID, r.User, r.Member, since}}); err != nil {
+		Args: []any{r.ID, r.User, r.Member, r.Reason, at, s.tenant, at, at, s.tenant, r.ID, r.User, r.Member, since}}
+	list := []rq.Stmt{insert}
+	if made := once.Made(ctx, r.ID); len(made) > 0 {
+		// The key names the request that the answer tells of: the open one, when this one was not needed.
+		list = append(append(list, made...), rq.Stmt{SQL: `UPDATE muninn_request_key SET made = COALESCE((SELECT id FROM
+				muninn_access_request WHERE tenant_id = ? AND user = ? AND member = ? AND state = 'asked' LIMIT 1), '')
+			WHERE made = ? AND NOT EXISTS (SELECT 1 FROM muninn_access_request WHERE id = ?)`,
+			Args: []any{s.tenant, r.User, r.Member, r.ID, r.ID}})
+	}
+	if _, err := s.db.Exec(ctx, list...); once.TakenOver(err) {
+		return domain.AccessRequest{}, httpx.InProgress()
+	} else if err != nil {
 		return domain.AccessRequest{}, err
 	}
 	// The one just made, even if it was answered in between, or else the open one.
@@ -83,8 +97,8 @@ func (s *Store) Ask(ctx context.Context, r domain.AccessRequest) (domain.AccessR
 		ORDER BY answered_at DESC LIMIT 1`, Args: []any{s.tenant, r.User, r.Member, since}}, &refused)
 	switch {
 	case errs.Is(err, "not_found"):
-		// The open one was answered yes between the two statements.
-		return domain.AccessRequest{}, errs.New("version_conflict")
+		// The open one was answered yes between the two statements. A repeat may do it, so this is no answer to keep.
+		return domain.AccessRequest{}, errs.New("store_unavailable", map[string]any{"reason": "busy"})
 	case err != nil:
 		return domain.AccessRequest{}, err
 	}
@@ -127,12 +141,21 @@ func (s *Store) End(ctx context.Context, user, member string, at time.Time) erro
 }
 
 // Forget removes every request that was made to the user, with the user's answers, and every one that the user made as a
-// member, with the reason that was given.
+// member, with the reason that was given. The answers kept for a repeat go too: those that tell of these requests, and
+// all that the user got.
 func (s *Store) Forget(ctx context.Context, user string) error {
 	// Proof: the caller (who.Gate.forgetUser) comes here only after the header went, which needs the user's row.
-	_, err := s.db.Exec(ctx, rq.Stmt{SQL: `DELETE FROM muninn_access_request WHERE tenant_id = ? AND (user = ? OR member = ?)`,
-		Args: []any{s.tenant, user, user}})
-	return err
+	const theirs = `muninn_access_request WHERE tenant_id = ? AND (user = ? OR member = ?)`
+	args := []any{s.tenant, user, user}
+	if _, err := s.db.Exec(ctx, blank(rq.Stmt{SQL: `SELECT id FROM ` + theirs, Args: args}),
+		rq.Stmt{SQL: `DELETE FROM ` + theirs, Args: args}); err != nil {
+		return err
+	}
+	keys, err := s.Keys(clock.System{}) // Forget asks no clock
+	if err != nil {
+		return err
+	}
+	return keys.Forget(ctx, user)
 }
 
 // Newest gives the last request of the member to the user, and when it was answered.

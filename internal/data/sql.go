@@ -357,6 +357,10 @@ func (h *Handlers) writing(w http.ResponseWriter, r *http.Request) (a who.Access
 
 func (h *Handlers) exec(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
+	key, err := idemKey(r)
+	if err != nil {
+		return err
+	}
 	a, wr, p, body, err := h.writing(w, r)
 	if err != nil {
 		return err
@@ -372,6 +376,19 @@ func (h *Handlers) exec(w http.ResponseWriter, r *http.Request) error {
 	rd, f, v, err := h.table(r, a, file, 0)
 	if err != nil {
 		return err
+	}
+	var opts []space.Option
+	if key != "" {
+		request := asked(r, body)
+		n, results, done, err := wr.Repeated(ctx, key, request)
+		if err != nil {
+			return err
+		}
+		if done {
+			// How many rows it changed is in no commit.
+			return httpx.JSON(w, http.StatusOK, map[string]any{"version": results[0].Version, "commit": n, "changed": nil})
+		}
+		opts = append(opts, space.IdempotentAs(key, request))
 	}
 	if v.N != base {
 		return errs.New("version_conflict", map[string]any{"version": v.N})
@@ -395,7 +412,7 @@ func (h *Handlers) exec(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	n, results, err := h.commit(r, wr, c, space.Change{FileID: f.ID, Path: f.Path, Base: base})
+	n, results, err := h.commit(r, wr, c, space.Change{FileID: f.ID, Path: f.Path, Base: base}, opts...)
 	if err != nil {
 		return err
 	}

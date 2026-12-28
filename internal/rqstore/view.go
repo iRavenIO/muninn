@@ -96,7 +96,8 @@ func (t Views) Insert(ctx context.Context, v domain.View) error {
 	}
 	args := append([]any{v.ID, t.s.tenant, t.s.tenant}, set...)
 	args = append(args, v.Version, v.CreatedAt.UnixMilli(), v.UpdatedAt.UnixMilli(), v.ID, t.s.tenant, domain.MaxViews)
-	if _, err := t.s.db.Exec(ctx, rq.Stmt{SQL: `INSERT INTO muninn_view (id, tenant_id, position, title, description, icon,
+	really := rq.Stmt{SQL: `SELECT 1 FROM muninn_view WHERE id = ?`, Args: []any{v.ID}}
+	if _, err := t.s.make(ctx, v.ID, really, rq.Stmt{SQL: `INSERT INTO muninn_view (id, tenant_id, position, title, description, icon,
 		kind, source, config, visible_to, can_edit, enabled, min_template_version, version, created_at, updated_at)
 		SELECT ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM muninn_view WHERE tenant_id = ?),
 			?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?

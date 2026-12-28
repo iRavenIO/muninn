@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/iRavenIO/muninn/internal/domain"
+	"github.com/iRavenIO/odin/pkg/ids"
 	"github.com/iRavenIO/odin/pkg/rq"
 )
 
@@ -133,13 +134,14 @@ func (t SharedSpaces) Insert(ctx context.Context, r domain.SharedRow) error {
 		template = r.TemplateID
 	}
 	// Counted in the statement that writes, so that two at once do not both take the last place.
-	got, err := t.s.db.Exec(ctx, rq.Stmt{SQL: `INSERT INTO muninn_shared_space
+	got, err := t.s.make(ctx, r.ID, rq.Stmt{SQL: `SELECT 1 FROM muninn_shared_space WHERE id = ?`, Args: []any{r.ID}},
+		rq.Stmt{SQL: `INSERT INTO muninn_shared_space
 		(id, name, description, read, write, template_id, created_by, version, state, tenant_id, created_at, updated_at)
 		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM muninn_shared_space WHERE id = ?)
 			AND (SELECT count(*) FROM muninn_shared_space
 				WHERE tenant_id = ? AND (deleted_at IS NULL OR state <> 'removed')) < ?`,
-		Args: []any{r.ID, r.Name, r.Description, read, write, template, r.CreatedBy, r.Version, state, t.s.tenant,
-			r.CreatedAt.UnixMilli(), r.UpdatedAt.UnixMilli(), r.ID, t.s.tenant, most}})
+			Args: []any{r.ID, r.Name, r.Description, read, write, template, r.CreatedBy, r.Version, state, t.s.tenant,
+				r.CreatedAt.UnixMilli(), r.UpdatedAt.UnixMilli(), r.ID, t.s.tenant, most}})
 	if err != nil || got[0].RowsAffected == 1 {
 		return taken(err)
 	}
@@ -150,10 +152,14 @@ func (t SharedSpaces) Insert(ctx context.Context, r domain.SharedRow) error {
 	return domain.ErrTooMany
 }
 
-// Update writes the row if it is not deleted and still has the version was. The state is not its to change.
+// Update writes the row if it is not deleted and still has the version was. The state is not its to change. The
+// Idempotency-Key of a request that finishes the space of another one is tied to it as well: several keys can name one
+// space, each with an ending of its own.
 func (t SharedSpaces) Update(ctx context.Context, r domain.SharedRow, was int64) (bool, error) {
 	read, write := encode(r)
-	got, err := t.s.db.Exec(ctx, rq.Stmt{SQL: `UPDATE muninn_shared_space
+	really := rq.Stmt{SQL: `SELECT 1 FROM muninn_shared_space WHERE id = ? AND version = ? AND updated_at = ? AND deleted_at IS NULL`,
+		Args: []any{r.ID, r.Version, r.UpdatedAt.UnixMilli()}}
+	got, err := t.s.make(ctx, r.ID+"/"+ids.New("run"), really, rq.Stmt{SQL: `UPDATE muninn_shared_space
 		SET name = ?, description = ?, read = ?, write = ?, version = ?, updated_at = ?
 		WHERE tenant_id = ? AND id = ? AND version = ? AND deleted_at IS NULL`,
 		Args: []any{r.Name, r.Description, read, write, r.Version, r.UpdatedAt.UnixMilli(), t.s.tenant, r.ID, was}})
@@ -179,12 +185,14 @@ func (t SharedSpaces) Finish(ctx context.Context, id string) (bool, error) {
 	return got[0].RowsAffected == 1, nil
 }
 
-// Remove marks a row deleted. Its name becomes its id, which frees the name.
+// Remove marks a row deleted. Its name becomes its id, which frees the name. The kept answer that told of it goes.
 func (t SharedSpaces) Remove(ctx context.Context, id string, at time.Time) (bool, error) {
 	got, err := t.s.db.Exec(ctx, rq.Stmt{SQL: `UPDATE muninn_shared_space
 		SET name = id, deleted_at = ?, updated_at = ?, version = version + 1
 		WHERE tenant_id = ? AND id = ? AND deleted_at IS NULL`,
-		Args: []any{at.UnixMilli(), at.UnixMilli(), t.s.tenant, id}})
+		Args: []any{at.UnixMilli(), at.UnixMilli(), t.s.tenant, id}}, blank(rq.Stmt{SQL: `SELECT k.made FROM muninn_shared_space s
+		JOIN muninn_request_key k ON k.made = s.id OR k.made LIKE s.id || '/%'
+		WHERE s.tenant_id = ? AND s.id = ? AND s.deleted_at IS NOT NULL`, Args: []any{t.s.tenant, id}}))
 	if err != nil {
 		return false, err
 	}

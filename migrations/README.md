@@ -12,6 +12,7 @@ The tables of Muninn in rqlite. `muninn migrate` applies them.
 | `0006_template_versions.sql` | one draft, one waiting and one active version of a template |
 | `0007_template_corrects.sql` | which version a version corrects |
 | `0008_reindex.sql` | the orders to build the search anew, and what has followed them |
+| `0009_request_key.sql` | the `Idempotency-Key`s of the service `store`, with the answers they keep for 24 hours |
 
 ## Rules
 

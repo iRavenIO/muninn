@@ -21,6 +21,7 @@ import (
 	// The product's error codes are registered at start.
 	"github.com/iRavenIO/muninn/internal/data"
 	_ "github.com/iRavenIO/muninn/internal/domain"
+	"github.com/iRavenIO/muninn/internal/rqstore"
 	"github.com/iRavenIO/muninn/internal/seal"
 	"github.com/iRavenIO/muninn/internal/space"
 	"github.com/iRavenIO/muninn/internal/store"
@@ -36,6 +37,7 @@ import (
 	"github.com/iRavenIO/odin/pkg/instance"
 	"github.com/iRavenIO/odin/pkg/logx"
 	"github.com/iRavenIO/odin/pkg/migrate"
+	"github.com/iRavenIO/odin/pkg/once"
 	"github.com/iRavenIO/odin/pkg/queue"
 	"github.com/iRavenIO/odin/pkg/rq"
 	"github.com/iRavenIO/odin/pkg/sealer"
@@ -144,9 +146,11 @@ type program struct {
 	files    fs.FS
 	settings *settings.Set
 	// keys are the space keys the service holds; nil for a service that opens no space.
-	keys   *seal.Keys
-	spaces *space.Spaces
-	gates  *who.Gate
+	keys *seal.Keys
+	// requests keeps the Idempotency-Keys; nil for a service that keeps none in the tables.
+	requests *once.Keeper
+	spaces   *space.Spaces
+	gates    *who.Gate
 	// catchUp is the service index's pass over the spaces that are behind their template.
 	catchUp func(context.Context) error
 	life    context.Context // of the work that goes on without a request
@@ -268,8 +272,17 @@ func (p *program) ready(ctx context.Context) bool {
 // router registers the routes of the service. `index` has none.
 func (p *program) router() *authz.Router {
 	verifier := credential.NewVerifier(credential.Config{BaseURL: p.baseURL, Tenant: p.tenant}, p.cache, clock.System{})
+	limits := httpx.Limits{Product: product, Cache: p.cache, Clock: clock.System{}, Proxies: p.proxies}
+	if p.service == "store" {
+		// The routes of data keep their keys in the space itself, and need no leader of rqlite.
+		var err error
+		if p.requests, err = rqstore.New(p.db, p.tenant).Keys(clock.System{}); err != nil {
+			panic(err) // the prefix of the table is written in the code
+		}
+		limits.Keys = p.requests
+	}
 	rt := authz.NewRouter(authz.Deps{
-		Limits:       httpx.Limits{Product: product, Cache: p.cache, Clock: clock.System{}, Proxies: p.proxies},
+		Limits:       limits,
 		BaseURL:      p.baseURL,
 		InstallState: p.install.Phase,
 		Verifier:     verifier,
@@ -360,6 +373,9 @@ func (p *program) serve(ctx context.Context) error {
 	if p.keys != nil {
 		// Also overwrites every held key at the end.
 		work.Go(func() { p.keys.Run(background) })
+	}
+	if p.requests != nil {
+		work.Go(func() { p.requests.Run(background) })
 	}
 	metrics := &httpx.Metrics{}
 	if p.gates != nil {

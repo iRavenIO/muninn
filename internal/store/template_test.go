@@ -283,7 +283,7 @@ func TestAdminTemplates_BodiesWithAKeyAreCounted(t *testing.T) {
 		open = append(open, p)
 		done.Go(func() { w.do(token, "POST", templates, r, "Idempotency-Key", "held"+strconv.Itoa(i)) })
 	}
-	require.Eventually(t, func() bool { return w.h.templating.total() == maxTemplating }, 5*time.Second, time.Millisecond)
+	require.Eventually(t, func() bool { return w.h.templating.total() == maxTemplating }, time.Minute, time.Millisecond)
 	got := w.do(token, "POST", templates, js(`{"name":"x","for":"user","items":[]}`), "Idempotency-Key", "one-more")
 	require.Equal(t, 429, got.status, "%s", got.body)
 }

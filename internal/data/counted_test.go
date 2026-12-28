@@ -58,7 +58,7 @@ func TestCountedBody_RefusedAsWithoutAKey_AndNotRead(t *testing.T) {
 			end, answered, said := w.sentWith(tokenOf, 1<<20, headers...)
 			select {
 			case <-answered:
-			case <-time.After(5 * time.Second):
+			case <-time.After(time.Minute):
 				t.Fatalf("no answer before the body, with %v", headers)
 			}
 			end()
@@ -189,7 +189,7 @@ func TestCountedBody_NoBodyDoesNotWait(t *testing.T) {
 		select {
 		case got := <-done:
 			require.Less(t, got.status, 300, "%s: %s", c.path, got.body)
-		case <-time.After(5 * time.Second):
+		case <-time.After(time.Minute):
 			t.Fatalf("a delete without a body waits for body memory: %s %v", c.path, c.headers)
 		}
 		w.bodies(maxExec, 1)

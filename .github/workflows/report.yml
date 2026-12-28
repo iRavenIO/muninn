@@ -30,7 +30,7 @@ jobs:
         run: |
           set -o pipefail
           go test -tags=machine -count=1 -v -p 1 \
-            -run '^(TestUploadNeed_IsEnough|TestOwnNeed_IsEnough|TestPeakMemory|TestMemory_IsEnough)$' \
+            -run '^(TestUploadNeed_IsEnough|TestOwnNeed_IsEnough|TestPeakMemory|TestMemory_IsEnough|TestConnections_GiveMemoryBack)$' \
             ./internal/data ./internal/sqlbox ./internal/vec | tee ../report.log
       - name: Write the summary
         if: always()
@@ -38,6 +38,6 @@ jobs:
           {
             echo '### Highest memory of a process beside its bound'
             echo '```'
-            grep -E '^(=== RUN|--- |ok|FAIL)| MB of ' ../report.log | grep -v '^=== RUN' || echo 'no numbers: the tests did not run'
+            grep -E '^(=== RUN|--- |ok|FAIL)| MB (of|more)' ../report.log | grep -v '^=== RUN' || echo 'no numbers: the tests did not run'
             echo '```'
           } >>"$GITHUB_STEP_SUMMARY"

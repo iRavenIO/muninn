@@ -5,10 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
-	"os/exec"
 	"runtime"
-	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -75,17 +72,6 @@ func TestManyConnections_LeaveNothing(t *testing.T) {
 	runtime.ReadMemStats(&after)
 	require.Less(t, int64(after.HeapAlloc)-int64(before.HeapAlloc), int64(16<<20))
 	require.LessOrEqual(t, f.room.used, f.Size()+pieceSize)
-}
-
-// resident is the memory that this process holds now, without what the garbage collector can give back.
-func resident(t *testing.T) int64 {
-	t.Helper()
-	debug.FreeOSMemory()
-	out, err := exec.Command("ps", "-o", "rss=", "-p", strconv.Itoa(os.Getpid())).Output()
-	require.NoError(t, err)
-	n, err := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
-	require.NoError(t, err)
-	return n << 10
 }
 
 // In a container the spare pieces stay few also while another file holds pieces.

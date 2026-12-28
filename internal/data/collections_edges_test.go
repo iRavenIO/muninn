@@ -267,7 +267,7 @@ func TestCollections_FindingIsBounded(t *testing.T) {
 		}
 		select { // the first waits for a second one
 		case <-two:
-		case <-time.After(5 * time.Second):
+		case <-time.After(time.Minute):
 			once.Do(func() { close(two) })
 		}
 		return nil

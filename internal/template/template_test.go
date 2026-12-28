@@ -41,7 +41,7 @@ func bytesOf(t *testing.T, m space.Made) string {
 }
 
 func TestItems_note(t *testing.T) {
-	m, err := newMaker().Making("")(t.Context(), domain.Step{Step: domain.StepNote, Path: "a.md", Text: "see [[b]]"})
+	m, err := makingOf(newMaker(), "")(t.Context(), domain.Step{Step: domain.StepNote, Path: "a.md", Text: "see [[b]]"})
 	require.NoError(t, err)
 	defer m.Close()
 	require.Equal(t, domain.KindNote, m.Kind)
@@ -49,7 +49,7 @@ func TestItems_note(t *testing.T) {
 }
 
 func TestItems_folder(t *testing.T) {
-	m, err := newMaker().Making("")(t.Context(), domain.Step{Step: domain.StepFolder, Path: "a"})
+	m, err := makingOf(newMaker(), "")(t.Context(), domain.Step{Step: domain.StepFolder, Path: "a"})
 	require.NoError(t, err)
 	defer m.Close()
 	require.Equal(t, domain.KindBlob, m.Kind)
@@ -57,7 +57,7 @@ func TestItems_folder(t *testing.T) {
 }
 
 func TestItems_collection(t *testing.T) {
-	m, err := newMaker().Making("")(t.Context(), domain.Step{Step: domain.StepCollection, Path: "a", Dimension: 768})
+	m, err := makingOf(newMaker(), "")(t.Context(), domain.Step{Step: domain.StepCollection, Path: "a", Dimension: 768})
 	require.NoError(t, err)
 	defer m.Close()
 	require.Equal(t, domain.KindVectors, m.Kind)
@@ -67,7 +67,7 @@ func TestItems_collection(t *testing.T) {
 	require.True(t, ids.Valid(id, "col"), id)
 	require.Equal(t, map[string]any{"v": 1.0, "id": id, "dimension": 768.0, "distance": "cosine", "embed": false, "embed_name": "",
 		"made_at": "2026-03-01T12:00:00.000Z"}, got)
-	other, err := newMaker().Making("")(t.Context(), domain.Step{Step: domain.StepCollection, Path: "a", Dimension: 768, Distance: "l2"})
+	other, err := makingOf(newMaker(), "")(t.Context(), domain.Step{Step: domain.StepCollection, Path: "a", Dimension: 768, Distance: "l2"})
 	require.NoError(t, err)
 	require.Contains(t, bytesOf(t, other), `"distance":"l2"`)
 	require.NotContains(t, bytesOf(t, other), id, "each space has a collection of its own")
@@ -81,7 +81,7 @@ func TestItems_table(t *testing.T) {
 	step := table("a.db", `CREATE TABLE t (a, b DEFAULT 2)`, `INSERT INTO t (a) VALUES (1)`, `PRAGMA user_version = 4`)
 	maker := newMaker()
 	require.NoError(t, maker.Check(t.Context(), domain.ForUser, []domain.Step{step}))
-	m, err := maker.Making("")(t.Context(), step)
+	m, err := makingOf(maker, "")(t.Context(), step)
 	require.NoError(t, err)
 	defer m.Close()
 	require.Equal(t, domain.KindTable, m.Kind)
@@ -265,7 +265,7 @@ func TestMaking_TimeOfAllTables(t *testing.T) {
 	m.checkTime = 90 * time.Second
 	m.Clock = &ticking{step: 45 * time.Second}
 	for range 2 {
-		file := m.Making("tpl")
+		file := makingOf(m, "tpl")
 		for range 5 * 2 {
 			made, err := file(t.Context(), table("a.db", `CREATE TABLE t (a)`))
 			require.NoError(t, err)
@@ -321,7 +321,7 @@ func TestCheck_Embedding(t *testing.T) {
 	m := newMaker()
 	step := domain.Step{Step: domain.StepCollection, Path: "a", Embed: true}
 	require.Equal(t, map[string]any{"step": 0}, detail(t, m.Check(t.Context(), domain.ForUser, []domain.Step{step}), "embed_unavailable"))
-	_, err := m.Making("")(t.Context(), step)
+	_, err := makingOf(m, "")(t.Context(), step)
 	detail(t, err, "embed_unavailable")
 
 	// With a name the step keeps what was learned of it, by one call: the making of a space asks nobody.
@@ -333,7 +333,7 @@ func TestCheck_Embedding(t *testing.T) {
 	for _, s := range steps {
 		require.Equal(t, "embedder", s.EmbedName)
 		require.Equal(t, 8, s.Dimension)
-		_, err := m.Making("")(t.Context(), s)
+		_, err := makingOf(m, "")(t.Context(), s)
 		require.NoError(t, err)
 	}
 	require.Equal(t, 1, calls)
@@ -352,10 +352,10 @@ func TestTables_OneAtATime(t *testing.T) {
 	require.NoError(t, m.queue.enter(t.Context(), "tpl", m.queue.begin(), time.Minute))
 	ctx, stop := context.WithCancel(t.Context())
 	stop()
-	_, err := m.Making("")(ctx, table("a.db", `CREATE TABLE t (a)`))
+	_, err := makingOf(m, "")(ctx, table("a.db", `CREATE TABLE t (a)`))
 	require.ErrorIs(t, err, context.Canceled)
 	m.patience = time.Nanosecond
-	_, err = m.Making("")(t.Context(), table("a.db", `CREATE TABLE t (a)`))
+	_, err = makingOf(m, "")(t.Context(), table("a.db", `CREATE TABLE t (a)`))
 	require.Equal(t, map[string]any{"reason": "busy"}, detail(t, err, "store_unavailable"))
 	require.Equal(t, map[string]any{"reason": "busy"}, detail(t, m.Check(t.Context(), domain.ForUser,
 		[]domain.Step{table("a.db", `CREATE TABLE t (a)`)}), "store_unavailable"), "that is no fault of the template")
@@ -363,7 +363,7 @@ func TestTables_OneAtATime(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			made, err := m.Making("")(context.Background(), table("a.db", `CREATE TABLE t (a)`))
+			made, err := makingOf(m, "")(context.Background(), table("a.db", `CREATE TABLE t (a)`))
 			if err != nil {
 				t.Error(err)
 				return
@@ -373,4 +373,68 @@ func TestTables_OneAtATime(t *testing.T) {
 	}
 	m.queue.leave(0)
 	wg.Wait()
+}
+
+// shareOf is a share that counts what is taken of it.
+type shareOf struct {
+	held    int64
+	taken   []int64
+	refused error
+}
+
+func (s *shareOf) Take(_ context.Context, need, held int64) error {
+	if s.refused != nil {
+		return s.refused
+	}
+	s.taken, s.held = append(s.taken, held), need+held
+	return nil
+}
+
+func (s *shareOf) Keep(held int64) { s.held = held }
+
+// Where the memory is shared, a table is made or changed only with room for it beside the files that are held, and the
+// share is what those files take.
+func TestMaker_Room(t *testing.T) {
+	maker, share := newMaker(), &shareOf{}
+	maker.Room = func() Share { return share }
+
+	file, alter := maker.Version("tpl")
+	one, err := file(t.Context(), table("a.db", `CREATE TABLE t (a)`))
+	require.NoError(t, err)
+	require.Equal(t, one.Size, share.held)
+	two, err := file(t.Context(), table("b.db", `CREATE TABLE t (a)`))
+	require.NoError(t, err)
+	require.Equal(t, one.Size+two.Size, share.held)
+	a := bytesOf(t, one)
+
+	step := table("a.db", `INSERT INTO t VALUES (1)`)
+	x, err := alter(t.Context(), step, strings.NewReader(a), int64(len(a)))
+	require.NoError(t, err)
+	require.Equal(t, one.Size+two.Size+x.Size, share.held)
+	require.Equal(t, []int64{0, one.Size, one.Size + two.Size}, share.taken)
+
+	// A step that fails keeps what the earlier ones hold, and no more.
+	_, err = alter(t.Context(), table("a.db", `no statement`), strings.NewReader(a), int64(len(a)))
+	require.Error(t, err)
+	require.Equal(t, one.Size+two.Size+x.Size, share.held)
+	one.Close()
+	two.Close()
+	x.Close()
+	require.Zero(t, share.held)
+
+	share.refused = errs.New("store_unavailable", map[string]any{"reason": "never_fits"})
+	_, err = file(t.Context(), table("a.db", `CREATE TABLE t (a)`))
+	require.ErrorIs(t, err, share.refused)
+	_, err = alter(t.Context(), step, strings.NewReader(a), int64(len(a)))
+	require.ErrorIs(t, err, share.refused)
+}
+
+func makingOf(m *Maker, of string) func(context.Context, domain.Step) (space.Made, error) {
+	file, _ := m.Version(of)
+	return file
+}
+
+func alteringOf(m *Maker, of string) space.Alter {
+	_, alter := m.Version(of)
+	return alter
 }

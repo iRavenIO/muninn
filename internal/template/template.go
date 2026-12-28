@@ -42,6 +42,9 @@ type Maker struct {
 	Clock      clock.Clock
 	// Learn gives the installation's embedding name and the dimension of its vectors, by one call. nil is no name.
 	Learn func(context.Context) (name string, dimension int, err error)
+	// Room gives the share of one version in the memory of the process, where that is shared. nil is no share: then
+	// only the turn of the tables bounds them.
+	Room func() Share
 
 	patience, checkTime time.Duration                   // 0 means those above
 	worked              func(ticks int64) time.Duration // nil means tick for each
@@ -53,6 +56,42 @@ func or(set, usual time.Duration) time.Duration {
 		return usual
 	}
 	return set
+}
+
+// Share is the memory of the tables of one version. Their files are held until the version is in the space, and so is
+// their memory. It is used by one goroutine.
+type Share interface {
+	// Take waits for need bytes for the next step, beside held bytes of the files that are there.
+	Take(ctx context.Context, need, held int64) error
+	// Keep lowers the share to what the files take now, and 0 gives all back.
+	Keep(held int64)
+}
+
+// files is what the tables of one version take.
+type files struct {
+	share Share // nil means no share
+	size  int64
+}
+
+// room waits for what a step takes beside the files of the earlier ones. done counts the file that the step made, of so
+// many bytes, or 0 for none; it gives what takes that file out again.
+func (v *files) room(ctx context.Context, need int64) (done func(size int64) (drop func()), err error) {
+	if v.share != nil {
+		if err := v.share.Take(ctx, need, v.size); err != nil {
+			return nil, err
+		}
+	}
+	return func(size int64) func() {
+		v.add(size)
+		return func() { v.add(-size) }
+	}, nil
+}
+
+func (v *files) add(size int64) {
+	v.size += size
+	if v.share != nil {
+		v.share.Keep(v.size)
+	}
 }
 
 // making is one version that is made for one space, or tried.
@@ -135,22 +174,34 @@ func plain(kind string, body []byte) space.Made {
 	return space.Made{Kind: kind, Body: func() io.Reader { return bytes.NewReader(body) }, Size: int64(len(body)), Close: func() {}}
 }
 
-// Making gives what makes the files of a template's steps for one space. The statements are run again for each space,
-// in the same bounds and under the same rules as when the template was stored, with slower times the time for all of
-// them. What it gives is used by one goroutine.
-func (m *Maker) Making(of string) func(context.Context, domain.Step) (space.Made, error) {
-	return m.begin(of, slower*or(m.checkTime, checkTime)).file
+// Version gives what makes the files of a template's steps for one space, and what runs its sql steps. The statements
+// are run again for each space, in the same bounds and under the same rules as when the template was stored, with slower
+// times the time for all of them. What it gives is used by one goroutine, for one version.
+func (m *Maker) Version(of string) (func(context.Context, domain.Step) (space.Made, error), space.Alter) {
+	k, held := m.begin(of, slower*or(m.checkTime, checkTime)), &files{}
+	if m.Room != nil {
+		held.share = m.Room()
+	}
+	file := func(ctx context.Context, s domain.Step) (space.Made, error) { return k.file(ctx, s, held) }
+	return file, m.altering(of, held)
 }
 
-func (k *making) file(ctx context.Context, s domain.Step) (space.Made, error) {
+func (k *making) file(ctx context.Context, s domain.Step, held *files) (space.Made, error) {
 	if s.Step != domain.StepTable {
 		return k.m.small(s)
 	}
-	f, err := k.table(ctx, s.Statements, min(tableBytes, k.m.TableBytes()), false)
+	most := min(tableBytes, k.m.TableBytes())
+	done, err := held.room(ctx, sqlbox.WriteNeed(most))
 	if err != nil {
 		return space.Made{}, err
 	}
-	return space.Made{Kind: domain.KindTable, Body: f.Reader, Size: f.Size(), Close: f.Close}, nil
+	f, err := k.table(ctx, s.Statements, most, false)
+	if err != nil {
+		done(0)
+		return space.Made{}, err
+	}
+	drop := done(f.Size())
+	return space.Made{Kind: domain.KindTable, Body: f.Reader, Size: f.Size(), Close: func() { f.Close(); drop() }}, nil
 }
 
 // small makes what takes no time.
@@ -174,24 +225,30 @@ func (m *Maker) small(s domain.Step) (space.Made, error) {
 	return space.Made{}, errs.New("internal_error")
 }
 
-// Altering gives what runs the sql steps of a version for one space, with the time and the size that a statement of
-// its user would have. Nothing is taken out of the file.
-func (m *Maker) Altering(of string) space.Alter {
+func (m *Maker) altering(of string, held *files) space.Alter {
 	k := m.begin(of, slower*or(m.checkTime, checkTime))
 	return func(ctx context.Context, s domain.Step, body io.Reader, size int64) (*space.Made, error) {
 		if size > m.TableBytes() {
 			return nil, errs.New("file_too_large")
 		}
+		// Before the table is read: it is in memory from then on.
+		took, err := held.room(ctx, sqlbox.WriteNeed(size))
+		if err != nil {
+			return nil, err
+		}
 		f, err := sqlbox.Load(body, size)
 		if err != nil {
+			took(0)
 			return nil, err
 		}
 		done, err := k.alter(ctx, f, s, m.TableBytes())
 		if err != nil || !done {
 			f.Close()
+			took(0)
 			return nil, err
 		}
-		return &space.Made{Kind: domain.KindTable, Body: f.Reader, Size: f.Size(), Close: f.Close}, nil
+		drop := took(f.Size())
+		return &space.Made{Kind: domain.KindTable, Body: f.Reader, Size: f.Size(), Close: func() { f.Close(); drop() }}, nil
 	}
 }
 

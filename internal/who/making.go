@@ -230,7 +230,7 @@ func (g *Gate) finish(ctx context.Context, sp *space.Space, use string, from *sp
 		}
 		return did, err
 	}
-	file, alter := g.Files.Making(from.ID), g.Files.Altering(from.ID)
+	file, alter := g.Files.Version(from.ID)
 	t, err := g.template(ctx, from.ID)
 	if err != nil {
 		return false, g.notApplied(ctx, use, domain.TemplateRef{ID: from.ID, Version: from.Version}, err)

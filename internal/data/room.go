@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/iRavenIO/muninn/internal/template"
 	"github.com/iRavenIO/odin/pkg/errs"
 )
 
@@ -132,6 +133,42 @@ func (r *room) next() {
 		w.of.held += w.need
 		r.queue = slices.Delete(r.queue, i, i+1)
 		close(w.ready)
+	}
+}
+
+// Tables is the share of the tables of one version in the room of the statements.
+func (h *Handlers) Tables() template.Share { return &tableShare{h: h} }
+
+type tableShare struct {
+	h *Handlers
+	p *place // nil while nothing is taken
+}
+
+// Take gives back what the files have and takes it anew with what the step needs: else a version would wait for what it
+// holds itself. A step that does not fit beside its files in what one request can have never will.
+func (t *tableShare) Take(ctx context.Context, need, held int64) error {
+	if need+held > t.h.bound() {
+		return errNeverFits()
+	}
+	t.Keep(0)
+	p := &place{r: &t.h.room, of: &share{statements: 1}}
+	if err := p.take(ctx, need+held, t.h.statementMemory, nil); err != nil {
+		p.end()
+		return err
+	}
+	t.p = p
+	return nil
+}
+
+// Keep lowers what is taken.
+func (t *tableShare) Keep(held int64) {
+	switch {
+	case t.p == nil:
+	case held <= 0:
+		t.p.end()
+		t.p = nil
+	default:
+		t.p.keep(held)
 	}
 }
 

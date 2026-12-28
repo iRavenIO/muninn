@@ -2,6 +2,7 @@ package data
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -65,4 +66,27 @@ func TestMemory_AboveTheBound_Refused(t *testing.T) {
 		got := calls[name]()
 		require.Equal(t, 200, got.status, "%s: %s", name, got.body)
 	}
+}
+
+// A table of a template takes its memory in the room of the statements: it waits while that is full, is refused when
+// it never fits, and gives all back.
+func TestReserve_IsARoomOfTheStatements(t *testing.T) {
+	h := &Handlers{MemoryBytes: func() int64 { return 100 }, MemoryBound: func() int64 { return 100 }}
+	h.room.patience = 50 * time.Millisecond
+
+	v := h.Tables()
+	require.NoError(t, v.Take(t.Context(), 80, 0))
+	require.EqualValues(t, 80, h.room.used())
+	require.ErrorContains(t, h.Tables().Take(t.Context(), 30, 0), "store_unavailable", "busy: it does not run beside a full room")
+	require.EqualValues(t, 80, h.room.used())
+	require.ErrorContains(t, h.Tables().Take(t.Context(), 101, 0), "store_unavailable", "never fits")
+	v.Keep(10)
+	require.EqualValues(t, 10, h.room.used())
+	// The next step takes its files anew with it, and does not wait for itself.
+	require.NoError(t, v.Take(t.Context(), 70, 10))
+	require.EqualValues(t, 80, h.room.used())
+	require.ErrorContains(t, v.Take(t.Context(), 90, 11), "store_unavailable", "never fits beside its files")
+	v.Keep(0)
+	v.Keep(0) // twice does nothing more
+	require.Zero(t, h.room.used())
 }

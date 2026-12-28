@@ -12,6 +12,7 @@ Starts a service of Muninn and joins the other parts to real stores.
 | `objects.go` | the object store that the settings name, opened anew after a change |
 | `workdir.go` | empties the work folder at start |
 | `memory.go` | reads the memory limit of the container and says how it is shared |
+| `turn.go` | in a container, lets one of the works of `index` that take much memory run at a time |
 | `dial.go` | in a container, holds the connections to the object store to a fixed number and buffer size |
 | `roles.go` | which role holds which permission |
 | `*_test.go` | unit tests of the work folder, the roles and `openapi.yaml`; integration tests of the whole program |

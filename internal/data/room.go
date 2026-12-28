@@ -33,6 +33,7 @@ type room struct {
 type share struct {
 	statements int
 	held       int64
+	version    bool // of the tables of a version, which takes more for each step
 }
 
 type waiter struct {
@@ -46,6 +47,8 @@ type waiter struct {
 func errNeverFits() error {
 	return errs.New("store_unavailable", map[string]any{"reason": "never_fits"})
 }
+
+func busy() error { return errs.New("store_unavailable", map[string]any{"reason": "busy"}) }
 
 // place is one statement of a caller, and the memory it has.
 type place struct {
@@ -88,7 +91,17 @@ func (p *place) take(ctx context.Context, size int64, total, most func() int64) 
 	r.mu.Lock()
 	all := total()
 	w := &waiter{of: p.of, need: min(size, all), total: all, ready: make(chan struct{})}
-	r.queue = append(r.queue, w)
+	if p.of.version && p.of.held > 0 {
+		if len(r.queue) > 0 && r.queue[0].of.version && r.queue[0].of.held > 0 {
+			r.mu.Unlock()
+			return busy()
+		}
+		// It holds what others may wait for, so it stands first. With what it holds it is never more than the total.
+		w.need = max(0, min(size, all-p.of.held))
+		r.queue = slices.Insert(r.queue, 0, w)
+	} else {
+		r.queue = append(r.queue, w)
+	}
 	r.next()
 	r.mu.Unlock()
 
@@ -104,7 +117,7 @@ func (p *place) take(ctx context.Context, size int64, total, most func() int64) 
 	case <-ctx.Done():
 		err = ctx.Err()
 	case <-timer.C:
-		err = errs.New("store_unavailable", map[string]any{"reason": "busy"})
+		err = busy()
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -122,7 +135,8 @@ func (p *place) take(ctx context.Context, size int64, total, most func() int64) 
 func (r *room) next() {
 	for i := 0; i < len(r.queue); {
 		w := r.queue[i]
-		if w.of.held > 0 && r.held+w.need > w.total/2 {
+		// A version with files is let in up to the total, and holds back the later ones until then.
+		if w.of.held > 0 && !w.of.version && r.held+w.need > w.total/2 {
 			i++
 			continue
 		}
@@ -141,22 +155,35 @@ func (h *Handlers) Tables() template.Share { return &tableShare{h: h} }
 
 type tableShare struct {
 	h *Handlers
-	p *place // nil while nothing is taken
+	p *place // the room of the files; nil while nothing is taken
 }
 
-// Take gives back what the files have and takes it anew with what the step needs: else a version would wait for what it
-// holds itself. A step that does not fit beside its files in what one request can have never will.
+// Take waits for the room of the next step. What the files take stays taken while it waits, so it stands first and holds
+// back who comes later. Where another version with files stands there, this one is told at once that it is busy: neither
+// would let the other go on. A step that does not fit beside its files in what one request can have never will.
 func (t *tableShare) Take(ctx context.Context, need, held int64) error {
 	if need+held > t.h.bound() {
 		return errNeverFits()
 	}
-	t.Keep(0)
-	p := &place{r: &t.h.room, of: &share{statements: 1}}
-	if err := p.take(ctx, need+held, t.h.statementMemory, nil); err != nil {
-		p.end()
+	of := &share{statements: 1, version: true}
+	if t.p != nil {
+		of = t.p.of
+	}
+	p := &place{r: &t.h.room, of: of}
+	if err := p.take(ctx, need, t.h.statementMemory, nil); err != nil {
+		p.keep(0) // it may have been given in the very moment of the error
+		if t.p == nil {
+			p.end()
+		}
 		return err
 	}
-	t.p = p
+	if t.p == nil {
+		t.p = p
+		return nil
+	}
+	t.h.room.mu.Lock()
+	defer t.h.room.mu.Unlock()
+	t.p.size += p.size
 	return nil
 }
 

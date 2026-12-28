@@ -137,12 +137,11 @@ func (k *making) table(ctx context.Context, statements []string, most int64, che
 		return nil, err
 	}
 	began := m.Clock.Now()
+	defer func() { m.queue.leave(m.Clock.Now().Sub(began)) }()
 	ctx, spent, stop := k.bound(ctx)
 	defer func() {
-		took := m.Clock.Now().Sub(began)
-		spent(took)
+		spent(m.Clock.Now().Sub(began))
 		stop()
-		m.queue.leave(took)
 	}()
 	f := sqlbox.New()
 	err := func() error {
@@ -195,12 +194,17 @@ func (k *making) file(ctx context.Context, s domain.Step, held *files) (space.Ma
 	if err != nil {
 		return space.Made{}, err
 	}
+	var drop func()
+	defer func() { // also after a panic: else the share, or the turn, stays taken
+		if drop == nil {
+			done(0)
+		}
+	}()
 	f, err := k.table(ctx, s.Statements, most, false)
 	if err != nil {
-		done(0)
 		return space.Made{}, err
 	}
-	drop := done(f.Size())
+	drop = done(f.Size())
 	return space.Made{Kind: domain.KindTable, Body: f.Reader, Size: f.Size(), Close: func() { f.Close(); drop() }}, nil
 }
 
@@ -236,18 +240,22 @@ func (m *Maker) altering(of string, held *files) space.Alter {
 		if err != nil {
 			return nil, err
 		}
+		var drop func()
+		defer func() { // also after a panic: else the share, or the turn, stays taken
+			if drop == nil {
+				took(0)
+			}
+		}()
 		f, err := sqlbox.Load(body, size)
 		if err != nil {
-			took(0)
 			return nil, err
 		}
 		done, err := k.alter(ctx, f, s, m.TableBytes())
 		if err != nil || !done {
 			f.Close()
-			took(0)
 			return nil, err
 		}
-		drop := took(f.Size())
+		drop = took(f.Size())
 		return &space.Made{Kind: domain.KindTable, Body: f.Reader, Size: f.Size(), Close: func() { f.Close(); drop() }}, nil
 	}
 }
@@ -262,12 +270,11 @@ func (k *making) alter(ctx context.Context, f *sqlbox.File, s domain.Step, most 
 		return false, err
 	}
 	began := m.Clock.Now()
+	defer func() { m.queue.leave(m.Clock.Now().Sub(began)) }()
 	ctx, spent, stop := k.bound(ctx)
 	defer func() {
-		took := m.Clock.Now().Sub(began)
-		spent(took)
+		spent(m.Clock.Now().Sub(began))
 		stop()
-		m.queue.leave(took)
 	}()
 	// The file's own rules and the unless, with a connection that changes nothing.
 	skip, err := func() (bool, error) {

@@ -1,6 +1,7 @@
 package data
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -88,5 +89,48 @@ func TestReserve_IsARoomOfTheStatements(t *testing.T) {
 	require.ErrorContains(t, v.Take(t.Context(), 90, 11), "store_unavailable", "never fits beside its files")
 	v.Keep(0)
 	v.Keep(0) // twice does nothing more
+	require.Zero(t, h.room.used())
+}
+
+// The files of a version stay counted while it waits for its next step. It stands first then, so that later statements
+// do not starve it, and a second version with files does not wait beside it.
+func TestReserve_AVersionThatHoldsFiles(t *testing.T) {
+	h := &Handlers{MemoryBytes: func() int64 { return 100 }, MemoryBound: func() int64 { return 100 }}
+	h.room.patience = time.Minute
+	a, b, statement := h.Tables(), h.Tables(), h.Tables()
+	require.NoError(t, a.Take(t.Context(), 4, 0))
+	require.NoError(t, b.Take(t.Context(), 4, 0))
+	require.NoError(t, statement.Take(t.Context(), 40, 0))
+	got := make(chan error, 1)
+	go func() { got <- a.Take(t.Context(), 70, 4) }()
+	require.Eventually(t, func() bool { return h.room.waits() == 1 }, 10*time.Second, time.Millisecond)
+	require.EqualValues(t, 48, h.room.used(), "the files of both are counted while one waits")
+
+	require.ErrorContains(t, b.Take(t.Context(), 4, 4), "store_unavailable", "at once: each would wait for the other")
+	later := make(chan error, 1)
+	go func() { later <- h.Tables().Take(t.Context(), 10, 0) }()
+	require.Eventually(t, func() bool { return h.room.waits() == 2 }, 10*time.Second, time.Millisecond)
+
+	b.Keep(0) // its files are closed
+	statement.Keep(0)
+	require.NoError(t, <-got, "up to the total, although it holds some")
+	require.NoError(t, <-later)
+	require.EqualValues(t, 84, h.room.used())
+}
+
+// A step that is given its room in the very moment in which its request ends takes nothing with it.
+func TestReserve_GivenAndEndedAtOnce(t *testing.T) {
+	h := &Handlers{MemoryBytes: func() int64 { return 100 }, MemoryBound: func() int64 { return 100 }}
+	v := h.Tables()
+	require.NoError(t, v.Take(t.Context(), 30, 0))
+	ended, end := context.WithCancel(t.Context())
+	end()
+	for range 100 { // either may be seen first
+		if v.Take(ended, 10, 30) == nil {
+			v.Keep(30)
+		}
+		require.EqualValues(t, 30, h.room.used())
+	}
+	v.Keep(0)
 	require.Zero(t, h.room.used())
 }

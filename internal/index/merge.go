@@ -122,11 +122,13 @@ func (w *Worker) collection(ctx context.Context, sp *space.Space, id space.ID, l
 		if !due {
 			return nil
 		}
-		if max(set.LoadNeed(), set.MergeNeed(window)) > w.Memory() {
-			w.count("skipped", 1)
-			w.leave(f.File.ID, closedWait)
-			logx.Event(ctx, "muninn.index.merge_too_large", logx.ID(f.File.ID))
-			return errSkipped
+		memory := w.Memory()
+		if need := set.LoadNeed(); need > memory {
+			return w.tooLarge(ctx, f.File.ID, need, memory)
+		}
+		window, need := fitting(set, window, w.Bounds(), memory)
+		if need > memory {
+			return w.tooLarge(ctx, f.File.ID, need, memory)
 		}
 		if err := set.Load(ctx); err != nil {
 			return err
@@ -147,6 +149,55 @@ func (w *Worker) collection(ctx context.Context, sp *space.Space, id space.ID, l
 
 // errSkipped is a collection that was counted and left alone already.
 var errSkipped = errors.New("index: the merge is larger than the memory")
+
+// fitting gives the window to merge in this memory, and what its merge takes. That is the window itself where it fits.
+// Else it is a part of it, half as long each time, down to two segments, and of the parts of one length the one that
+// takes the least. Where no part of two fits, it is the two neighbours of the whole collection that take the least and
+// keep to the bounds: they need not lie in the window. One segment that is written anew for its dead rows stays one.
+// What the rows of the whole collection take is in each need, and no shorter window lessens it. A need above the memory
+// says that not even two segments fit.
+func fitting(set *vec.Set, window vec.Window, bounds vec.Bounds, memory int64) (vec.Window, int64) {
+	// least is the window of this length between from and to that takes the least, of those that fits allows.
+	least := func(from, to, long int, fits func(vec.Window) bool) (best vec.Window, need int64) {
+		need = -1
+		for i := from; i+long-1 <= to; i++ {
+			part := vec.Window{From: i, To: i + long - 1}
+			if fits != nil && !fits(part) {
+				continue
+			}
+			if n := set.MergeNeed(part); need < 0 || n < need {
+				best, need = part, n
+			}
+		}
+		return best, need
+	}
+	best, need := window, set.MergeNeed(window)
+	for long := window.To - window.From + 1; need > memory && long > 2; {
+		long = max(long/2, 2)
+		best, need = least(window.From, window.To, long, nil)
+	}
+	if need <= memory || window.To == window.From {
+		return best, need
+	}
+	pair, n := least(0, len(set.Folder.Segments)-1, 2, func(p vec.Window) bool {
+		a, b := set.Folder.Segments[p.From], set.Folder.Segments[p.To]
+		return a.Items+a.Marks+b.Items+b.Marks <= bounds.Rows && a.Size()+b.Size() <= bounds.Bytes
+	})
+	if n >= 0 && n < need {
+		return pair, n
+	}
+	return best, need
+}
+
+// tooLarge counts a collection that is left alone for a while, and says in the log what it needs and what there is, both
+// in MB, the need rounded up.
+func (w *Worker) tooLarge(ctx context.Context, file string, need, memory int64) error {
+	w.count("skipped", 1)
+	w.leave(file, closedWait)
+	logx.Event(ctx, "muninn.index.merge_too_large", logx.ID(file), logx.Count(int((need+1<<20-1)>>20)))
+	logx.Event(ctx, "muninn.index.merge_memory", logx.ID(file), logx.Count(int(memory>>20)))
+	return errSkipped
+}
 
 // mergeOnce writes one merge. Either all of it is in the space or nothing: one commit takes the old segments away and
 // puts the new one.
@@ -209,11 +260,8 @@ func (w *Worker) dead(ctx context.Context, set *vec.Set) (vec.Window, bool, erro
 	if was, _, err := w.Cache.Get(ctx, clean); err != nil || was == files {
 		return none, false, err
 	}
-	if set.LoadNeed() > w.Memory() {
-		w.count("skipped", 1)
-		w.leave(f.File.ID, closedWait)
-		logx.Event(ctx, "muninn.index.merge_too_large", logx.ID(f.File.ID))
-		return none, false, errSkipped
+	if need, memory := set.LoadNeed(), w.Memory(); need > memory {
+		return none, false, w.tooLarge(ctx, f.File.ID, need, memory)
 	}
 	if err := set.Load(ctx); err != nil {
 		return none, false, err

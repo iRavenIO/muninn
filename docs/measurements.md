@@ -66,7 +66,7 @@ Not exercised: Linux, an image, many callers with large files at once.
 
 ## A search over a collection
 
-2026-12-24, Apple M1 Pro, under load from other work. These are measurements, not promises; the large sizes were not measured (`scripts/measure.sh`). `go test -run '^$' -bench . -benchtime 10x ./internal/vec` prints the times again and `go test -v -run 'IsEnough' ./internal/vec ./internal/data ./internal/sqlbox` the memory.
+2026-12-24, Apple M1 Pro, under load from other work. These are measurements, not promises; the large sizes were not measured (`scripts/measure.sh`). `go test -run '^$' -bench . -benchtime 10x ./internal/vec` prints the times again and `go test -tags=machine -v -run 'IsEnough' ./internal/vec ./internal/data ./internal/sqlbox` the memory.
 
 The 10 nearest by `l2`, in segments of 500 items, up to 8 of them at once. The bytes come from memory: fetching from the object store and decrypting come on top. "First" is with nothing kept, so every segment is read twice. The filter keeps a tenth of the items.
 

@@ -437,6 +437,76 @@ func TestMerge_KeepsToTheMemory(t *testing.T) {
 	require.Less(t, w.segments(w.owner, "a"), 9)
 }
 
+// A window that does not fit in the memory is merged in smaller parts.
+func TestMerge_InSmallerSteps(t *testing.T) {
+	w := newWorld(t)
+	w.collection(w.owner, "a")
+	for n := range 9 {
+		w.add(w.owner, "a", map[string]float32{strconv.Itoa(n): 1})
+	}
+	set := &vec.Set{Folder: vec.FolderAt(w.state(w.owner), "a")}
+	window, due := set.Folder.Crowded(w.bounds)
+	require.True(t, due)
+	w.memory = 0
+	for from := range 8 {
+		w.memory = max(w.memory, set.MergeNeed(vec.Window{From: from, To: from + 1}))
+	}
+	require.Greater(t, set.MergeNeed(window), w.memory, "the best window does not fit")
+	worker := w.copyOf()
+	w.follow(worker)
+	require.Less(t, w.segments(w.owner, "a"), 9)
+	require.Zero(t, worker.Counts()["skipped"])
+	require.Positive(t, worker.Counts()["merged"])
+}
+
+// With enough memory the window is the one that was chosen, and two segments that do not fit are said so.
+func TestFitting(t *testing.T) {
+	w := newWorld(t)
+	w.collection(w.owner, "a")
+	for n := range 9 {
+		w.add(w.owner, "a", map[string]float32{strconv.Itoa(n): 1})
+	}
+	set := &vec.Set{Folder: vec.FolderAt(w.state(w.owner), "a")}
+	whole := vec.Window{From: 0, To: 8}
+	got, need := fitting(set, whole, w.bounds, set.MergeNeed(whole))
+	require.Equal(t, whole, got)
+	require.Equal(t, set.MergeNeed(whole), need)
+	got, need = fitting(set, whole, w.bounds, 1)
+	require.Equal(t, 1, got.To-got.From, "two segments")
+	require.Greater(t, need, int64(1))
+
+	// One byte less than the cheapest two segments take: the ids can be loaded, and no merge fits.
+	least := need
+	require.Greater(t, least-1, int64(9<<20), "more than the ids take")
+	log := logs(t)
+	w.memory = least - 1
+	worker := w.copyOf()
+	w.follow(worker)
+	require.EqualValues(t, 1, worker.Counts()["skipped"])
+	require.Zero(t, worker.Counts()["merged"])
+	file := set.Folder.File.ID
+	require.Regexp(t, `"muninn.index.merge_too_large".*"id":"`+file+`","count":`+strconv.FormatInt((least+1<<20-1)>>20, 10)+`\b`, log.String())
+	require.Regexp(t, `"muninn.index.merge_memory".*"id":"`+file+`","count":`+strconv.FormatInt((least-1)>>20, 10)+`\b`, log.String())
+}
+
+// The cheapest two segments may lie outside the window that was chosen: they are taken before the collection is left.
+func TestFitting_APairOutsideTheWindow(t *testing.T) {
+	var f vec.Folder
+	for _, size := range []int64{1 << 10, 1 << 10, 4 << 20, 1 << 20, 1 << 20, 1 << 20} {
+		f.Segments = append(f.Segments, vec.Segment{Items: 10, File: &domain.File{Versions: []domain.Version{{Size: size}}}})
+	}
+	set, bounds := &vec.Set{Folder: f}, vec.Bounds{Rows: 100, Bytes: 16 << 20}
+	outside := vec.Window{From: 0, To: 1}
+	got, need := fitting(set, vec.Window{From: 2, To: 5}, bounds, set.MergeNeed(outside))
+	require.Equal(t, outside, got)
+	require.Equal(t, set.MergeNeed(outside), need)
+	// A segment that is written anew for its dead rows stays one.
+	one := vec.Window{From: 2, To: 2}
+	got, need = fitting(set, one, bounds, 1)
+	require.Equal(t, one, got)
+	require.Equal(t, set.MergeNeed(one), need)
+}
+
 // What a removal of a collection left behind goes, but not a collection that is there, nor one whose removal runs.
 func TestLeftovers_AreRemoved(t *testing.T) {
 	w := newWorld(t)

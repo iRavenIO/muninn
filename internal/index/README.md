@@ -31,6 +31,7 @@ w.Run(ctx)                                                // returns when nothin
 ## Rules
 
 - A space leaves the waiting set only when its work is done.
+- A merge that does not fit in the memory is made of a smaller part of its window, or of any two neighbours that fit. A collection is left alone only when not even two segments fit, and the log says what they need and what there is.
 - The commit guards a merge, not the lease: its check asks for exactly the files that were merged.
 - Nothing is removed by its age unless three clocks say that it is old: this copy's, the cache's and the object store's.
 - A space that has its header, or whose owner is not known to be deleted, is never removed, whatever a message says.

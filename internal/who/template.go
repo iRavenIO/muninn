@@ -46,12 +46,10 @@ type Templates interface {
 // TemplateFiles makes the files of a template's steps, and says beforehand whether it can.
 type TemplateFiles interface {
 	Check(ctx context.Context, use string, steps []domain.Step) error
-	// Making gives what makes them for one space. The template is named so that the users of one do not keep those of
-	// another waiting.
-	Making(template string) func(ctx context.Context, step domain.Step) (space.Made, error)
-	// Altering gives what runs the sql steps for one space, and CheckNext refuses the steps of a later version that
-	// could not bring a space up.
-	Altering(template string) space.Alter
+	// Version gives what makes them, and what runs the sql steps, for one version in one space. The template is named so
+	// that the users of one do not keep those of another waiting.
+	Version(template string) (func(ctx context.Context, step domain.Step) (space.Made, error), space.Alter)
+	// CheckNext refuses the steps of a later version that could not bring a space up.
 	CheckNext(ctx context.Context, earlier [][]domain.Step, steps []domain.Step, must bool) error
 }
 

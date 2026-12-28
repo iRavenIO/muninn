@@ -13,10 +13,10 @@ import (
 func altered(t *testing.T, make []string, s domain.Step) (*string, error) {
 	t.Helper()
 	m := newMaker()
-	made, err := m.Making("tpl")(t.Context(), table("a.db", make...))
+	made, err := makingOf(m, "tpl")(t.Context(), table("a.db", make...))
 	require.NoError(t, err)
 	defer made.Close()
-	got, err := m.Altering("tpl")(t.Context(), s, made.Body(), made.Size)
+	got, err := alteringOf(m, "tpl")(t.Context(), s, made.Body(), made.Size)
 	if err != nil || got == nil {
 		return nil, err
 	}
@@ -66,7 +66,7 @@ func TestAlter_TakesNothingAway(t *testing.T) {
 		{SQL: "CREATE TRIGGER x AFTER INSERT ON c BEGIN DELETE FROM c; END"}})
 	require.NoError(t, err)
 	d.Close()
-	got, err := newMaker().Altering("tpl")(t.Context(), insert, f.Reader(), f.Size())
+	got, err := alteringOf(newMaker(), "tpl")(t.Context(), insert, f.Reader(), f.Size())
 	require.Error(t, err)
 	require.Nil(t, got)
 	for _, text := range []string{"DELETE FROM c", "DROP TABLE c"} {
@@ -138,15 +138,15 @@ func TestAlter_TakesNothingAway_AsSQLiteReadsIt(t *testing.T) {
 	d.Close()
 	require.NoError(t, err)
 	require.Equal(t, "[]", rows(bare, found), "so the check of the text has to refuse it")
-	got, err := newMaker().Altering("tpl")(t.Context(), step(wipe), bare.Reader(), bare.Size())
+	got, err := alteringOf(newMaker(), "tpl")(t.Context(), step(wipe), bare.Reader(), bare.Size())
 	require.Error(t, err)
 	require.Nil(t, got)
 	whole := made(index...)
-	_, err = newMaker().Altering("tpl")(t.Context(), step(wipe), whole.Reader(), whole.Size())
+	_, err = alteringOf(newMaker(), "tpl")(t.Context(), step(wipe), whole.Reader(), whole.Size())
 	require.Equal(t, "full_text_command", detail(t, err, "sql_refused")["reason"])
 	// In a table that is no full text table it is a row like any other.
 	tag := made("CREATE TABLE tag (tag TEXT)")
-	added, err := newMaker().Altering("tpl")(t.Context(), step("INSERT INTO tag(tag) VALUES ('a')"), tag.Reader(), tag.Size())
+	added, err := alteringOf(newMaker(), "tpl")(t.Context(), step("INSERT INTO tag(tag) VALUES ('a')"), tag.Reader(), tag.Size())
 	require.NoError(t, err)
 	added.Close()
 
@@ -154,7 +154,7 @@ func TestAlter_TakesNothingAway_AsSQLiteReadsIt(t *testing.T) {
 	for _, name := range []string{"contacts_data", "app_config", "plain"} {
 		f := made("CREATE TABLE c (name TEXT)", "INSERT INTO c VALUES ('a')", "CREATE TABLE "+name+" (v)",
 			"INSERT INTO "+name+" VALUES (1)", "CREATE TRIGGER x AFTER UPDATE ON c BEGIN DELETE FROM "+name+"; END")
-		got, err := newMaker().Altering("tpl")(t.Context(), step("UPDATE c SET name = 'b'"), f.Reader(), f.Size())
+		got, err := alteringOf(newMaker(), "tpl")(t.Context(), step("UPDATE c SET name = 'b'"), f.Reader(), f.Size())
 		require.Equal(t, "trigger_deletes", detail(t, err, "sql_refused")["reason"], name)
 		require.Nil(t, got)
 		require.Equal(t, "[[1]]", rows(f, "SELECT v FROM "+name))
@@ -164,7 +164,7 @@ func TestAlter_TakesNothingAway_AsSQLiteReadsIt(t *testing.T) {
 	mark := made("CREATE TABLE c (name TEXT UNIQUE ON CONFLICT \ufeffREPLACE, n)", "INSERT INTO c VALUES ('a', 1)",
 		"INSERT INTO c VALUES ('a', 2)")
 	require.Equal(t, "[[2]]", rows(mark, "SELECT n FROM c"), "SQLite replaced the row")
-	_, err = newMaker().Altering("tpl")(t.Context(), step("INSERT INTO c VALUES ('a', 3)"), mark.Reader(), mark.Size())
+	_, err = alteringOf(newMaker(), "tpl")(t.Context(), step("INSERT INTO c VALUES ('a', 3)"), mark.Reader(), mark.Size())
 	require.Equal(t, "replaces_rows", detail(t, err, "sql_refused")["reason"])
 	// And a no-break space makes "ADD" part of a name: this drops a column.
 	space := made("CREATE TABLE \"x\u00a0ADD\" (c, d)")
@@ -190,7 +190,7 @@ func TestAlter_ReplacesByNoRoute(t *testing.T) {
 			require.NoError(t, err, s)
 		}
 		d.Close()
-		got, err := newMaker().Altering("tpl")(t.Context(), step, f.Reader(), f.Size())
+		got, err := alteringOf(newMaker(), "tpl")(t.Context(), step, f.Reader(), f.Size())
 		require.Nil(t, got, statements)
 		return detail(t, err, "sql_refused")["reason"].(string)
 	}

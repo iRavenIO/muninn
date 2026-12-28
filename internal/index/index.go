@@ -85,6 +85,9 @@ type Worker struct {
 	// Bounds are those of a merged segment. Memory is the most that one merge may take.
 	Bounds func() vec.Bounds
 	Memory func() int64
+	// Turn is taken for each look, rebuild and walk, where they share the memory of the process with other work, and
+	// given back with leave. nil is no share.
+	Turn func(ctx context.Context) (leave func(), err error)
 	// Orders are the orders to build anew; nil is an installation where nobody orders anything. Templates are renewed by
 	// such an order.
 	Orders    Orders
@@ -173,10 +176,21 @@ func (w *Worker) loop(ctx context.Context, every time.Duration, f func(context.C
 			return
 		case <-tick.C:
 			if w.Ready() {
-				_ = guarded(ctx, f) // what failed was told where it failed
+				w.inTurn(ctx, f)
 			}
 		}
 	}
+}
+
+func (w *Worker) inTurn(ctx context.Context, f func(context.Context) error) {
+	if w.Turn != nil {
+		leave, err := w.Turn(ctx)
+		if err != nil {
+			return
+		}
+		defer leave()
+	}
+	_ = guarded(ctx, f) // what failed was told where it failed
 }
 
 // guarded turns a panic into a failure: what it says can hold content, so it is told as nothing but that.

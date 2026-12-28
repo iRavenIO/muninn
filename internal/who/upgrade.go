@@ -130,7 +130,7 @@ func (g *Gate) bringUp(ctx context.Context, id space.ID, h space.Header) error {
 	if reached >= to || g.tried(ctx, id.Owner(), to) {
 		return nil
 	}
-	file, alter := g.Files.Making(tpl), g.Files.Altering(tpl)
+	file, alter := g.Files.Version(tpl)
 	failed := 0 // the version that could not be run
 	versions := g.known(ctx, tpl).Versions
 	for v := domain.NextVersion(versions, reached, to); v != 0 && err == nil; v = domain.NextVersion(versions, reached, to) {
@@ -202,6 +202,9 @@ func failure(ctx context.Context, err error) string {
 		return "internal"
 	}
 	switch {
+	// Not passing: the container can never hold this version's table.
+	case e.Details["reason"] == "never_fits":
+		return "too_large"
 	case e.Status == 503:
 		return ""
 	case e.Details["reason"] == "too_many_files":

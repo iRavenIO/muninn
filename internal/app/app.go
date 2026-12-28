@@ -24,6 +24,7 @@ import (
 	"github.com/iRavenIO/muninn/internal/seal"
 	"github.com/iRavenIO/muninn/internal/space"
 	"github.com/iRavenIO/muninn/internal/store"
+	"github.com/iRavenIO/muninn/internal/template"
 	"github.com/iRavenIO/muninn/internal/who"
 	"github.com/iRavenIO/odin/pkg/authz"
 	"github.com/iRavenIO/odin/pkg/cache"
@@ -136,7 +137,9 @@ type program struct {
 	listener *listener
 	sealer   *sealer.Sealer
 	// limit is the memory of the container, 0 for none.
-	limit    int64
+	limit int64
+	// turn is that of the memory of `index` in a container; nil elsewhere.
+	turn     turn
 	install  *install.Reader
 	files    fs.FS
 	settings *settings.Set
@@ -283,15 +286,26 @@ func (p *program) router() *authz.Router {
 			return func() time.Duration { return time.Duration(p.settings.Int(name)) * time.Millisecond }
 		}
 		mb := func(name string) func() int64 { return func() int64 { return p.settings.Int(name) << 20 } }
-		(&data.Handlers{Gate: gate, QueryTime: ms("muninn.sql.query_ms"), ExecTime: ms("muninn.sql.exec_ms"),
+		handlers := &data.Handlers{Gate: gate, QueryTime: ms("muninn.sql.query_ms"), ExecTime: ms("muninn.sql.exec_ms"),
 			TableBytes: mb("muninn.table.max_mb"), MemoryBytes: p.statementMemory, MemoryBound: p.room,
-			MaxItems: func() int64 { return p.settings.Int("muninn.vectors.max_items") }, Embed: p.embedding()}).Routes(rt)
+			MaxItems: func() int64 { return p.settings.Int("muninn.vectors.max_items") }, Embed: p.embedding()}
+		if p.limit != 0 {
+			tableMaker(gate).Room = handlers.Tables
+		}
+		handlers.Routes(rt)
 	case "index":
 		gate, keys := p.gate(verifier)
+		if p.limit != 0 {
+			p.turn = make(turn, 1)
+			tableMaker(gate).Room = p.turn.room(p.indexMemory, tableWait)
+		}
 		p.keys, p.spaces, p.catchUp = keys, gate.Spaces, gate.CatchUp
 	}
 	return rt
 }
+
+// tableMaker is what makes the tables of templates for the gate.
+func tableMaker(g *who.Gate) *template.Maker { return g.Files.(*template.Maker) }
 
 // health adds the two health routes to the internal port.
 func health(next http.Handler, ready func() bool) http.Handler {

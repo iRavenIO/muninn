@@ -319,5 +319,6 @@ func (g *Gate) TryVersion(ctx context.Context, c credential.Caller, route, id st
 	if err != nil {
 		return nil, err
 	}
-	return space.Try(ctx, rd.d.space, steps, g.Files.Making(id), g.Files.Altering(id))
+	file, alter := g.Files.Version(id)
+	return space.Try(ctx, rd.d.space, steps, file, alter)
 }

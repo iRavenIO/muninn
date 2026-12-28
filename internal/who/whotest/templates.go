@@ -199,9 +199,6 @@ func (t *Templates) Check(_ context.Context, _ string, steps []domain.Step) erro
 	return domain.CheckSteps(steps)
 }
 
-// Altering implements who.TemplateFiles: a test of the gate has no tables to alter.
-func (t *Templates) Altering(string) space.Alter { return nil }
-
 // CheckNext implements who.TemplateFiles.
 func (t *Templates) CheckNext(_ context.Context, _ [][]domain.Step, steps []domain.Step, _ bool) error {
 	return domain.CheckSteps(steps)
@@ -293,9 +290,9 @@ func (t *Templates) Count(_ context.Context, ref domain.TemplateRef, done, faile
 	})
 }
 
-// Making implements who.TemplateFiles.
-func (t *Templates) Making(of string) func(context.Context, domain.Step) (space.Made, error) {
-	return func(ctx context.Context, s domain.Step) (space.Made, error) { return t.file(ctx, of, s) }
+// Version implements who.TemplateFiles: a test of the gate has no tables to alter.
+func (t *Templates) Version(of string) (func(context.Context, domain.Step) (space.Made, error), space.Alter) {
+	return func(ctx context.Context, s domain.Step) (space.Made, error) { return t.file(ctx, of, s) }, nil
 }
 
 func (t *Templates) file(ctx context.Context, of string, s domain.Step) (space.Made, error) {

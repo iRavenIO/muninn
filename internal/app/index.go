@@ -19,7 +19,7 @@ func (p *program) worker() *index.Worker {
 	days := func(name string) time.Duration { return time.Duration(p.settings.Int(name)) * 24 * time.Hour }
 	mb := func(name string) int64 { return p.settings.Int(name) << 20 }
 	table := rqstore.New(p.db, p.tenant)
-	return &index.Worker{Spaces: p.spaces, Tenant: p.tenant, Cache: p.cache, Clock: clock.System{}, Other: index.CacheTime(p.cache),
+	w := &index.Worker{Spaces: p.spaces, Tenant: p.tenant, Cache: p.cache, Clock: clock.System{}, Other: index.CacheTime(p.cache),
 		StoreTime: index.StoreTime(p.spaces.Objects), Dead: table.Deleted,
 		Orders: table.Reindex(), Templates: table.Templates(),
 		Again: func(ctx context.Context, owner string) error { return table.RemoveAgain(ctx, owner, time.Now()) },
@@ -34,4 +34,8 @@ func (p *program) worker() *index.Worker {
 				Bytes: min(mostMerged, mb("muninn.file.max_mb")/2, p.indexMemory()/4)}
 		},
 		Memory: p.indexMemory, Embed: p.embedding()}
+	if p.turn != nil {
+		w.Turn = p.turn.take
+	}
+	return w
 }

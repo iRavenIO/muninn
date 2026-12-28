@@ -186,22 +186,36 @@ func (s *Set) Merge(ctx context.Context, w Window) (Merged, error) {
 	if out.Items+out.Marks == 0 {
 		return out, nil
 	}
-	rows := make(chan []any, ahead)
 	file := sqlbox.New()
-	// Each with a goroutine of its own: SQLite is stopped by the goroutine it runs in.
-	err := together(ctx, 2, []int{0, 1}, func(int) string { return s.Folder.File.ID }, func(ctx context.Context, part int) error {
-		if part == 0 {
-			defer close(rows)
-			return s.kept(ctx, w, keep, rows)
-		}
-		return s.fill(ctx, w, file, rows, out.Items+out.Marks)
-	})
+	err := s.piped(ctx,
+		func(ctx context.Context, to chan<- []any) error { return s.kept(ctx, w, keep, to) },
+		func(ctx context.Context, from <-chan []any) error {
+			return s.fill(ctx, w, file, from, out.Items+out.Marks)
+		})
 	if err != nil {
 		file.Close()
 		return Merged{}, err
 	}
 	out.File = file
 	return out, nil
+}
+
+// piped runs read and write beside each other, the rows going from one to the other, and gives the error of the one
+// that failed first. The rows end only when read succeeded: a write that saw them end after a failed read could report
+// the missing rows before the reason of the failure is kept. So write watches its context too.
+func (s *Set) piped(ctx context.Context, read func(context.Context, chan<- []any) error, write func(context.Context, <-chan []any) error) error {
+	rows := make(chan []any, ahead)
+	// Each with a goroutine of its own: SQLite is stopped by the goroutine it runs in.
+	return together(ctx, 2, []int{0, 1}, func(int) string { return s.Folder.File.ID }, func(ctx context.Context, part int) error {
+		if part == 1 {
+			return write(ctx, rows)
+		}
+		err := read(ctx, rows)
+		if err == nil {
+			close(rows)
+		}
+		return err
+	})
 }
 
 // kept reads the segments one after the other and sends the rows to keep, the items first.
@@ -270,13 +284,25 @@ func (s *Set) fill(ctx context.Context, w Window, file *sqlbox.File, from <-chan
 	defer d.Close()
 	n := 0
 	if err := d.Fill(ctx, createItem, insertItem, func(yield func([]any) bool) {
-		for r := range from {
-			n++
-			if !yield(r) {
+		for {
+			select {
+			case r, more := <-from:
+				if !more {
+					return
+				}
+				n++
+				if !yield(r) {
+					return
+				}
+			case <-ctx.Done():
 				return
 			}
 		}
 	}); err != nil {
+		return err
+	}
+	// Ended by the context: the rows are not all there, and that is no finding about the segments.
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if n != want {

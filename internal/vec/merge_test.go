@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/iRavenIO/muninn/internal/domain"
 	"github.com/iRavenIO/muninn/internal/sqlbox"
@@ -247,6 +248,46 @@ func TestMerge_WhatIsGoneIsGone(t *testing.T) {
 			require.NotContains(t, string(b), part, object)
 		}
 	}
+}
+
+// The writer learns of a failed read by its context alone, which ends after the error is kept: were the rows ended
+// before, it could put its own finding in the place of the reader's.
+func TestMerge_ReadersErrorWins(t *testing.T) {
+	s := newShelf(t)
+	s.collection("a", 1)
+	set := s.loaded("a")
+	failed := errors.New("failed")
+	started, ended := make(chan struct{}), false
+	err := set.piped(t.Context(),
+		// It fails only when the writer runs: else the writer would not be started at all.
+		func(context.Context, chan<- []any) error { <-started; return failed },
+		func(ctx context.Context, from <-chan []any) error {
+			close(started)
+			<-ctx.Done()
+			select {
+			case _, more := <-from:
+				ended = !more
+			default:
+			}
+			return ctx.Err()
+		})
+	require.ErrorIs(t, err, failed)
+	require.False(t, ended, "the writer saw the end of the rows")
+}
+
+// A writer that waits for rows ends when the merge is stopped, and leaves no memory in use.
+func TestMerge_WriterStops(t *testing.T) {
+	s := newShelf(t)
+	s.collection("a", 1)
+	s.segmentOf(t, "a", []Item{one(t, "x", 1)})
+	ctx, stop := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer stop()
+	file := sqlbox.New()
+	defer file.Close()
+	err := s.loaded("a").fill(ctx, Window{0, 0}, file, make(chan []any), 1)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	file.Close()
+	require.Zero(t, sqlbox.InUse(), "no memory is left behind")
 }
 
 // A segment that is not what it was, a store that fails and a caller that stops end the merge, and give no file.

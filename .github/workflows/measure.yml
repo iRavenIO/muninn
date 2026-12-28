@@ -78,6 +78,12 @@ jobs:
           git worktree add -q ../before 9d94cf1
           (cd ../before && go build -o "$RUNNER_TEMP/before" ./cmd/muninn)
           echo "MUNINN_MEASURE_PROGRAM=$RUNNER_TEMP/before" >>"$GITHUB_ENV"
+      # Spaces with tables made and brought up at once, inside the same limit: neither service may be ended.
+      - name: Make tables from templates at once
+        if: matrix.code == 'new'
+        run: |
+          MUNINN_MEASURE_LIMIT=${{ matrix.limit }} \
+            go test -count=1 -tags=integration -run '^TestMeasure_Templates$' -v -timeout 30m ./internal/app
       - name: Measure
         run: |
           set -o pipefail

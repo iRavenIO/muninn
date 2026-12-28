@@ -438,3 +438,21 @@ func alteringOf(m *Maker, of string) space.Alter {
 	_, alter := m.Version(of)
 	return alter
 }
+
+// A panic in a step leaves nothing taken.
+func TestMaker_RoomAfterPanic(t *testing.T) {
+	maker, share := newMaker(), &shareOf{}
+	maker.Room = func() Share { return share }
+	made, err := makingOf(maker, "tpl")(t.Context(), table("a.db", `CREATE TABLE t (a)`))
+	require.NoError(t, err)
+	a := bytesOf(t, made)
+	made.Close()
+
+	maker.ExecTime = func() time.Duration { panic("in the step") }
+	require.Panics(t, func() { _, _ = makingOf(maker, "tpl")(t.Context(), table("a.db", `CREATE TABLE t (a)`)) })
+	require.Zero(t, share.held)
+	require.Panics(t, func() {
+		_, _ = alteringOf(maker, "tpl")(t.Context(), table("a.db", `INSERT INTO t VALUES (1)`), strings.NewReader(a), int64(len(a)))
+	})
+	require.Zero(t, share.held)
+}

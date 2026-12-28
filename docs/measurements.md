@@ -123,7 +123,47 @@ MUNINN_MEASURE_ATONCE=1536:10000,50000,100000 MUNINN_MEASURE_FILE="$PWD/rows.jso
   go test -count=1 -tags=integration -run '^TestMeasure_AtOnce$' -v -timeout 270m ./internal/app
 ```
 
-Not measured: other sizes of vectors, searches with a filter or by words, several copies of `data`, writes during the searches, an object store over a network, a limit of memory on the process itself.
+Not measured: other sizes of vectors, searches with a filter or by words, several copies of `data`, writes during the searches, an object store over a network. A limit of memory is in [Searches in a container with a limit of memory](#searches-in-a-container-with-a-limit-of-memory).
+
+## Searches in a container with a limit of memory
+
+2026-12-28, GitHub's runner `ubuntu-latest`, [the run](https://github.com/iRavenIO/muninn/actions/runs/52206269310). The service `data` ran in a cgroup with the limit and without swap. Each case had a new process and a new cgroup and sent 200 searches, as above. "Before" is the code at `9d94cf1`, which did not read the limit. Highest memory is `memory.peak` of the cgroup, so MB here is 1,048,576 bytes. "Half" and "95" are the times within which half and 95 of 100 answered searches came.
+
+| Limit | Items | At once | Before: answered | Before: highest | Before: half, 95 | Now: answered | Now: highest | Now: half, 95 |
+|---|---|---|---|---|---|---|---|---|
+| 384 MB | 10,000 | 1 | 200 | 204 MB | 70, 83 ms | 200 | 95 MB | 119, 139 ms |
+| 384 MB | 10,000 | 8 | **0, ended** | 384 MB | | 200 | 179 MB | 608, 643 ms |
+| 384 MB | 50,000 | 1 | 200 | 385 MB | 301, 323 ms | 200 | 97 MB | 575, 597 ms |
+| 384 MB | 50,000 | 8 | **0, ended** | 386 MB | | 200 | 182 MB | 3.0, 3.1 s |
+| 1,024 MB | 10,000 | 1 | 200 | 217 MB | 55, 66 ms | 200 | 178 MB | 84, 102 ms |
+| 1,024 MB | 10,000 | 8 | 200 | 918 MB | 339, 437 ms | 200 | 630 MB | 536, 637 ms |
+| 1,024 MB | 50,000 | 1 | 200 | 408 MB | 218, 236 ms | 200 | 180 MB | 407, 449 ms |
+| 1,024 MB | 50,000 | 8 | **31, ended** | 1,035 MB | | 200 | 701 MB | 2.7, 3.7 s |
+
+- The service was not ended in any case. The highest value was 701 MB of 1,024 and 182 MB of 384.
+- The price is time: the searches took 1.4 to 1.9 times as long as before, where the code before answered at all. Fewer searches run at once and the cache of the state is smaller. The times of the same code also differed by up to a half between two runs, so these factors are rough.
+- Before the last shares were set, a run at 1,024 MB with 8 searches at once showed Go holding 633 MB for 187 MB of live data ([run](https://github.com/iRavenIO/muninn/actions/runs/52204773138)). What is left for the garbage collector follows from it.
+
+The service `index` ran in its own cgroup while the collection grew. It was not ended, and left no merge alone.
+
+| Limit | Items | Highest | Merges | Segments | Before: highest |
+|---|---|---|---|---|---|
+| 384 MB | 10,000 | 105 MB | 2 | 2 | 140 MB |
+| 384 MB | 50,000 | 137 MB | 8 | 10 | 158 MB |
+| 1,024 MB | 10,000 | 132 MB | 2 | 2 | 109 MB |
+| 1,024 MB | 50,000 | 137 MB | 8 | 10 | 161 MB |
+
+**Without a limit** the service does what it did: no share is bounded, the connections and the spare pieces are not held back. The job of the table above ran again on the new code in the same run. Its highest memory of `data` against the table:
+
+| Items | 1 at once | 8 at once | 32 at once |
+|---|---|---|---|
+| 10,000 | 198, was 198 MB | 1,010, was 931 MB | 1,092, was 1,001 MB |
+| 50,000 | 367, was 368 MB | 1,282, was 1,271 MB | 1,357, was 1,361 MB |
+| 100,000 | 392, was 382 MB | 1,375, was 1,370 MB | 1,505, was 1,367 MB |
+
+The times of this job cannot be compared with the table: the runner had another processor (Intel Xeon 6975P-C, not AMD EPYC 9V45), and at 100,000 items and 32 at once 123 searches were answered where 175 were.
+
+Not measured: other sizes of vectors, writes of SQL under a limit, an object store over a network or with TLS, cgroup version 1.
 
 ## A collection of many small segments, before and after merging
 

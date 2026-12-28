@@ -31,7 +31,7 @@ func (p *program) worker() *index.Worker {
 		Bounds: func() vec.Bounds {
 			// The new segment stays well within what a file may be, and a merge within the memory.
 			return vec.Bounds{Rows: int(p.settings.Int("muninn.vectors.segment_items")),
-				Bytes: min(mostMerged, mb("muninn.file.max_mb")/2, mb("muninn.sql.cache_mb")/4)}
+				Bytes: min(mostMerged, mb("muninn.file.max_mb")/2, p.indexMemory()/4)}
 		},
-		Memory: func() int64 { return mb("muninn.sql.cache_mb") }, Embed: p.embedding()}
+		Memory: p.indexMemory, Embed: p.embedding()}
 }

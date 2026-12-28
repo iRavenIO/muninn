@@ -65,6 +65,8 @@ func (p *program) embedding() *embed.Client {
 // gate puts together what decides who may use a space, and gives the keys it holds, which are run by the caller.
 func (p *program) gate(users *credential.Verifier) (*who.Gate, *seal.Keys) {
 	store := &objects{settings: p.settings, tenant: p.tenant}
+	// The service `store` streams to callers, who can be slow: it is not held to a number of connections.
+	store.bounded = p.limit != 0 && p.service != "store" && !proxied()
 	hold := func() time.Duration { return time.Duration(p.settings.Int("muninn.keys.hold_seconds")) * time.Second }
 	keys := seal.NewKeys(p.sealer, clock.System{}, hold)
 	conditional := func() bool { return p.settings.Bool(objectStore + "conditional_writes") }
@@ -84,7 +86,7 @@ func (p *program) gate(users *credential.Verifier) (*who.Gate, *seal.Keys) {
 	return &who.Gate{
 		Spaces: &space.Spaces{Objects: store, Cache: p.cache, Queue: p.queue, Keys: keys, Clock: clock.System{},
 			Conditional: conditional, Lock: lock, Hold: hold,
-			CacheBytes: func() int64 { return mb("muninn.state.cache_mb") },
+			CacheBytes: p.stateMemory,
 			Limits:     limits},
 		Creator: &space.Creator{Objects: store, Keys: keys, Clock: clock.System{}, Conditional: conditional, Lock: lock},
 		Users:   users, Consents: tables, Deleted: tables.DeletedUsers(), Orders: tables.Reindex(),

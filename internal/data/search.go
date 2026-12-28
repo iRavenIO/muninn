@@ -118,7 +118,7 @@ func (h *Handlers) search(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	defer p.end()
-	body, err := h.read(w, r, p, maxDescribeBody)
+	body, err := h.read(w, r, p, maxDescribeBody, false)
 	if err != nil {
 		return err
 	}
@@ -224,7 +224,7 @@ func (h *Handlers) findOnce(ctx context.Context, rd *who.Reader, p *place, l *lo
 	if set != nil {
 		need += set.Memory(set.Width) + 2*vec.AnswerNeed(search.Hits, set.Width)
 	}
-	if err := p.take(ctx, need, h.statementMemory); err != nil {
+	if err := h.take(ctx, p, need); err != nil {
 		return out, err
 	}
 	body, err := rd.OpenKept(ctx, v)

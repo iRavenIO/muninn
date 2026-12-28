@@ -2,6 +2,8 @@
 package data
 
 import (
+	"context"
+	"math"
 	"sync/atomic"
 	"time"
 
@@ -19,6 +21,8 @@ type Handlers struct {
 	// MemoryBytes how much memory all statements of this copy may take together, with their bodies.
 	QueryTime, ExecTime     func() time.Duration
 	TableBytes, MemoryBytes func() int64
+	// MemoryBound is the most that the container of this copy can give to one request. nil is no end.
+	MemoryBound func() int64
 	// MaxItems is how many items a collection may hold.
 	MaxItems func() int64
 	// Embed makes vectors of texts. nil, or one without a name, is a service without a search by meaning.
@@ -42,6 +46,31 @@ type Handlers struct {
 func (h *Handlers) bodyMemory() int64 { return h.MemoryBytes() / 8 }
 
 func (h *Handlers) statementMemory() int64 { all := h.MemoryBytes(); return all - all/8 }
+
+// bound is the most that one request may take, its body and its statement together.
+func (h *Handlers) bound() int64 {
+	if h.MemoryBound == nil {
+		return math.MaxInt64
+	}
+	return h.MemoryBound()
+}
+
+// bodyBound is the most that the body of one request may take.
+func (h *Handlers) bodyBound() int64 { return h.bound() / 8 }
+
+// statementBound is what the body of this statement leaves of the bound.
+func (h *Handlers) statementBound(p *place) int64 {
+	all := h.bound()
+	if p.body != nil {
+		all -= p.body.size
+	}
+	return all
+}
+
+// take gives the statement of p its memory. Every statement and search takes it here.
+func (h *Handlers) take(ctx context.Context, p *place, need int64) error {
+	return p.take(ctx, need, h.statementMemory, func() int64 { return h.statementBound(p) })
+}
 
 const (
 	maxQuery = 2 << 20 // the body of a query

@@ -17,6 +17,8 @@ const objectStore = "odin.resource.object_store."
 type objects struct {
 	settings *settings.Set
 	tenant   string
+	// bounded holds the connections to a fixed number, with buffers of a fixed size.
+	bounded bool
 
 	mu    sync.Mutex
 	from  [6]string
@@ -44,6 +46,10 @@ func (o *objects) open(ctx context.Context) (*blob.Store, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.store == nil || o.from != from {
+		if o.bounded {
+			// Each client has its own places: idle connections of the one before would hold them.
+			cfg.Dial = boundedDial()
+		}
 		s, err := blob.Open(cfg)
 		if err != nil {
 			return nil, unavailable()

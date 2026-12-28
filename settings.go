@@ -35,6 +35,8 @@ func Settings() *settings.Set {
 		number("muninn.members.consent_hours", 24, 1, 168),
 		number("muninn.keys.hold_seconds", 300, 30, 3600),
 		number("muninn.state.cache_mb", 512, 64, 65536),
+		// What all statements and searches of one copy may take together. The memory limit of the container counts too:
+		// README.md says how it is shared.
 		number("muninn.sql.cache_mb", 1024, 64, 65536),
 		number("muninn.versions.keep_days", 90, 1, 3650),
 		number("muninn.versions.keep_count", 20, 1, 1000),

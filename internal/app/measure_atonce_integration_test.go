@@ -50,6 +50,15 @@ type atOnceRow struct {
 	Seconds   float64        `json:"seconds"`
 	Times     []float64      `json:"times"`
 	Wrong     int            `json:"wrong"` // answers that are not the exact nearest
+
+	// In a container only.
+	Limit  int      `json:"limit,omitempty"`  // MB
+	Start  int64    `json:"start,omitempty"`  // memory of the process before the first request
+	First  string   `json:"first,omitempty"`  // the answer to one search before those that are counted
+	Ended  int      `json:"ended,omitempty"`  // how often the system ended the service
+	Memory []string `json:"memory,omitempty"` // what the service said of its memory
+	// AtPeak is where the memory was when the group held the most, in bytes.
+	AtPeak map[string]int64 `json:"at_peak,omitempty"`
 }
 
 // What a server holds when several search one large collection at once. The collection lies in a shared space, and
@@ -79,6 +88,14 @@ func TestMeasure_AtOnce(t *testing.T) {
 		data: newCorpus(dimension, 34)}
 	out, err := exec.Command("go", "build", "-o", s.program, "../../cmd/muninn").CombinedOutput()
 	require.NoError(t, err, string(out))
+	if other := os.Getenv(atOnceProgram); other != "" {
+		out, err := exec.Command("cp", other, s.program).CombinedOutput()
+		require.NoError(t, err, string(out))
+	}
+	var limited, indexed *container
+	if plan := os.Getenv(atOnceLimit); plan != "" {
+		limited, indexed = newContainer(t, plan, "data", s.program), newContainer(t, plan, "index", s.program)
+	}
 
 	// The writer is in a group that may write; every user may read.
 	group, writer := ids.New("grp"), s.user
@@ -138,28 +155,71 @@ func TestMeasure_AtOnce(t *testing.T) {
 
 	var rows []atOnceRow
 	for _, items := range sizes {
-		m.running(fmt.Sprintf("%d adding", items), []string{"data", "index"}, func(t *testing.T, _ map[string]*syncBuffer) {
-			shared()
-			if m.path == "" {
-				one, _ := m.send(t, "POST", "collections", fmt.Appendf(nil, `{"path":"a","dimension":%d}`, dimension))
-				m.path = "collections/" + one["id"].(string)
-			}
-			m.upload(t, items)
-			require.NoError(t, m.store.SAdd(t.Context(), cache.Key(product, "index", "waiting"), space))
-			m.settle(t, func() {})
-		})
+		if limited == nil {
+			m.running(fmt.Sprintf("%d adding", items), []string{"data", "index"}, func(t *testing.T, _ map[string]*syncBuffer) {
+				shared()
+				if m.path == "" {
+					one, _ := m.send(t, "POST", "collections", fmt.Appendf(nil, `{"path":"a","dimension":%d}`, dimension))
+					m.path = "collections/" + one["id"].(string)
+				}
+				m.upload(t, items)
+				require.NoError(t, m.store.SAdd(t.Context(), cache.Key(product, "index", "waiting"), space))
+				m.settle(t, func() {})
+			})
+		} else {
+			b, err := json.Marshal(m.grow(t, indexed, items, space, shared))
+			require.NoError(t, err)
+			t.Logf("index %s", b)
+			require.NoError(t, os.WriteFile(fmt.Sprintf("%s.index-%d", file, items), b, 0o600))
+		}
+		var segments int
+		var size int64
+		if limited != nil {
+			// Asked without the limit: the service inside it may be ended.
+			m.running(fmt.Sprintf("%d describing", items), []string{"data"}, func(t *testing.T, _ map[string]*syncBuffer) {
+				shared()
+				about := m.about(t)
+				require.EqualValues(t, items, about["items"])
+				segments, size = int(about["segments"].(float64)), int64(about["bytes"].(float64))
+			})
+		}
 		type one struct {
 			atOnce    int
 			oneCaller bool
 		}
-		for _, c := range []one{{1, false}, {8, false}, {32, false}, {8, true}, {32, true}} {
+		cases := []one{{1, false}, {8, false}, {32, false}, {8, true}, {32, true}}
+		if limited != nil {
+			cases = []one{{1, false}, {8, false}}
+		}
+		for _, c := range cases {
 			row := atOnceRow{Dimension: dimension, Items: items, AtOnce: c.atOnce, OneCaller: c.oneCaller, Sent: searches, Outcomes: map[string]int{}}
 			if c.oneCaller {
 				row.Sent = c.atOnce // once, all together
 			}
 			var peak int64
+			if limited != nil {
+				limited.fresh(t)
+				m.programs = map[string]string{"data": limited.program}
+				row.Limit, row.Segments, row.Bytes = limited.mb, segments, size
+			}
 			m.running(fmt.Sprintf("%d asking %d %v", items, c.atOnce, c.oneCaller), []string{"data"}, func(t *testing.T, logs map[string]*syncBuffer) {
 				shared()
+				if limited != nil {
+					row.Start, _ = limited.used(t)
+					first := atOnceRow{AtOnce: 1, Sent: 1, Outcomes: map[string]int{}}
+					m.search(t, &first, users)
+					row.First = strings.Join(slices.Collect(maps.Keys(first.Outcomes)), "")
+					atPeak := limited.sample(t, envOfLast(m.s.env, "ODIN_INTERNAL_ADDR"))
+					m.search(t, &row, users)
+					row.AtPeak = atPeak()
+					peak, row.Ended = limited.used(t)
+					for line := range strings.Lines(logs["data"].String()) {
+						if strings.Contains(line, `"memory.`) {
+							row.Memory = append(row.Memory, strings.TrimSpace(line))
+						}
+					}
+					return
+				}
 				// Not counted: the process reads the ids of every segment, and one search shows that it answers.
 				about := m.about(t)
 				require.EqualValues(t, items, about["items"])
@@ -169,6 +229,7 @@ func TestMeasure_AtOnce(t *testing.T) {
 				m.search(t, &row, users)
 				peak = highest(t, logs["data"].cmd.Process.Pid)
 			})
+			m.programs = nil
 			row.Peak = peak
 			if len(row.Times) > 0 {
 				row.Median, row.P95 = part(row.Times, 0.5), part(row.Times, 0.95)
@@ -186,6 +247,9 @@ func TestMeasure_AtOnce(t *testing.T) {
 			require.NoError(t, err)
 			t.Logf("%s", b)
 			t.Log("\n" + atOnceTables(rows))
+			if limited != nil {
+				t.Log("\n" + limitTable(rows))
+			}
 			require.Zero(t, row.Wrong, "every item is looked at, so every answer is the exact one")
 		}
 	}
@@ -309,4 +373,18 @@ func atOnceTables(rows []atOnceRow) string {
 		maps.Copy(others, r.Outcomes)
 	}
 	return many.String() + "\n" + one.String() + "\nAnswers seen: " + strings.Join(slices.Sorted(maps.Keys(others)), ", ") + "\n"
+}
+
+func limitTable(rows []atOnceRow) string {
+	var b strings.Builder
+	b.WriteString("| Limit | Items | At once | Searches | Answered | Refused | Other | Ended | First | Memory at start | Highest memory |\n|---|---|---|---|---|---|---|---|---|---|---|\n")
+	for _, r := range rows {
+		ended := "no"
+		if r.Ended > 0 {
+			ended = "**yes**"
+		}
+		fmt.Fprintf(&b, "| %d MB | %d | %d | %d | %d | %d | %d | %s | %s | %.0f MB | %.0f MB |\n", r.Limit, r.Items, r.AtOnce, r.Sent,
+			r.Answered, r.Refused, r.Sent-r.Answered-r.Refused, ended, r.First, float64(r.Start)/(1<<20), float64(r.Peak)/(1<<20))
+	}
+	return b.String()
 }

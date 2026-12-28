@@ -39,7 +39,8 @@ file, err := vec.Build(ctx, items, gone)                 // goes to set.Path(len
 ## Test
 
 ```sh
-go test ./internal/vec                          # also the peak of memory; with -race without it
+go test ./internal/vec
+go test -tags=machine ./internal/vec            # also the peak of memory, which depends on the machine
 go test -run '^$' -bench . ./internal/vec       # the figures of docs/measurements.md
 ```
 

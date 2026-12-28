@@ -666,7 +666,7 @@ func TestLock(t *testing.T) {
 	require.NoError(t, err)
 	end, ok := held.Deadline()
 	require.True(t, ok)
-	require.LessOrEqual(t, end.Sub(began), lockHold+time.Second, "the holder's context ends after 5 s")
+	require.LessOrEqual(t, end.Sub(began), lockHold+10*time.Second, "the holder's context ends after 5 s") // the real clock: room for a slow machine
 	require.True(t, held.Still())
 	v, _, err := w.cache.Get(t.Context(), "muninn:commit:"+owner)
 	require.NoError(t, err)

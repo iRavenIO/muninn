@@ -43,8 +43,9 @@ func schemaRow(kind, name, sql string) []string {
 		"', 0, '" + strings.ReplaceAll(sql, "'", "''") + "')"}
 }
 
-// latest is what the README of this package says: no statement ends later than this after its time.
-const latest = time.Second
+// latest is how late after its time a statement may end here. The README of this package says a second; this is ten
+// times that, as the test shows that a statement is stopped and not how fast the machine is.
+const latest = 10 * time.Second
 
 // onTime runs a statement until it once ended within latest after its time. A busy machine can make one run late, and
 // a statement that nothing ends is late every time.

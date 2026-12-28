@@ -1,6 +1,8 @@
-//go:build !race
+//go:build machine && !race
 
-// The race detector holds many times the memory of the program, so this is measured without it.
+// The highest memory of a process depends on the machine, so no required check holds this: the report does
+// (.github/workflows/report.yml). The race detector holds many times the memory of the program, so it is measured
+// without it.
 
 package data
 

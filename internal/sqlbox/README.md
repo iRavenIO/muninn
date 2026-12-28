@@ -70,6 +70,7 @@ No statement ends later than one second after its time. SQLite ends by itself at
 ## Test
 
 ```sh
-go test ./internal/sqlbox          # also the shapes and the peak of memory
-go test -race ./internal/sqlbox    # without those two
+go test ./internal/sqlbox          # also the shapes
+go test -race ./internal/sqlbox    # without them
+go test -tags=machine ./internal/sqlbox   # also the peak of memory, which depends on the machine
 ```

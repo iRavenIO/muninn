@@ -10,11 +10,14 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/iRavenIO/muninn/internal/domain"
+	"github.com/iRavenIO/muninn/internal/rqstore"
 	"github.com/iRavenIO/odin/pkg/cache"
 	"github.com/iRavenIO/odin/pkg/clock"
 	"github.com/iRavenIO/odin/pkg/ids"
@@ -192,4 +195,30 @@ func TestShared_WorksWhileRqliteHasNoLeader(t *testing.T) {
 	noLeader.Store(false)
 	require.Equal(t, 404, sees(narrowed))
 	require.Equal(t, 404, sees(removed))
+}
+
+// The statement that writes a shared space counts those that are not removed.
+func TestSharedSpaces_Bound(t *testing.T) {
+	s := prepare(t)
+	s.migrate(t)
+	table := rqstore.New(s.db, envOf(s.env, "ODIN_TENANT_ID")).SharedSpaces()
+	at := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	row := func(n int) domain.SharedRow {
+		return domain.SharedRow{SharedSpace: domain.SharedSpace{ID: ids.New(domain.SpacePrefix), Name: "space" + strconv.Itoa(n),
+			Version: 1}, CreatedBy: "usr_x", CreatedAt: at, UpdatedAt: at}
+	}
+	first := row(0)
+	require.NoError(t, table.Insert(t.Context(), first))
+	for n := 1; n < domain.MaxShared; n++ {
+		require.NoError(t, table.Insert(t.Context(), row(n)))
+	}
+	require.NoError(t, table.Insert(t.Context(), first), "sent twice it finds its own work")
+	more := row(domain.MaxShared)
+	require.ErrorIs(t, table.Insert(t.Context(), more), domain.ErrTooMany)
+	done, err := table.Remove(t.Context(), first.ID, at)
+	require.NoError(t, err)
+	require.True(t, done)
+	require.ErrorIs(t, table.Insert(t.Context(), more), domain.ErrTooMany, "its header is still there")
+	require.NoError(t, table.HeaderRemoved(t.Context(), first.ID))
+	require.NoError(t, table.Insert(t.Context(), more))
 }

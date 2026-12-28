@@ -125,6 +125,9 @@ func (t *Table) Insert(_ context.Context, row domain.SharedRow) error {
 		if t.taken(row) {
 			return domain.ErrNameTaken
 		}
+		if len(t.some(func(r domain.SharedRow) bool { return !r.Deleted || !r.HeaderRemoved })) >= domain.MaxShared {
+			return domain.ErrTooMany
+		}
 		t.rows[row.ID] = row
 		return nil
 	})

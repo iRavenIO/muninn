@@ -3,6 +3,7 @@ package who
 import (
 	"encoding/json"
 	"errors"
+	"strconv"
 	"testing"
 	"time"
 
@@ -474,4 +475,21 @@ func TestSweepShared_WaitsLongerEachTime(t *testing.T) {
 	}
 	g.finished("spc", now, nil)
 	require.True(t, g.due("spc", now))
+}
+
+// No more shared spaces than a listing reads: one more is refused, until one was removed.
+func TestShared_NoMoreThanAListingReads(t *testing.T) {
+	w := newShared(t)
+	first := w.add(named("first", true, nil, nil))
+	for i := 1; i < domain.MaxShared; i++ {
+		require.NoError(t, w.table.Insert(t.Context(), domain.SharedRow{SharedSpace: domain.SharedSpace{
+			ID: ids.New(domain.SpacePrefix), Name: "space" + strconv.Itoa(i), Version: 1}}))
+	}
+	_, err := w.g.AddShared(t.Context(), w.admin, named("more", true, nil, nil))
+	refused(t, err, "invalid_request")
+	var e *errs.Error
+	require.ErrorAs(t, err, &e)
+	require.Equal(t, "too_many", e.Details["reason"])
+	require.NoError(t, w.g.RemoveShared(t.Context(), w.admin, first.ID))
+	w.add(named("more", true, nil, nil))
 }

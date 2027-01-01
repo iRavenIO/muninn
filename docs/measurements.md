@@ -188,3 +188,52 @@ The merging took 1.7 s: 12 merges, since one commit replaces at most 99 segments
 
 - Each change of a note writes the whole file of the words again: at this size 38 MB, once for all changes within a look.
 - A file of a space has at most `muninn.file.max_mb` (256 by default). That is reached at about 67,000 such notes; from then on the index stays at its last commit and `muninn.index.behind` is raised.
+
+## The trial of the names in the S3 area of a space
+
+2027-01-01, Go 1.27, a Mac (Apple M1 Pro) while much other work ran on it, and RustFS in a container on the same machine. The program is in `scripts/names`, and [scripts/README.md](../scripts/README.md) says how it is run. S3 lists in the order of the keys, and the store below must not show them. So each part of a key, which is what stands between two slashes, gets a stored name that is the same each time.
+
+- **A:** the part is sealed with AES-SIV, and the key above it is bound into the seal. A list is opened from the names alone.
+- **B:** the name is an HMAC of the part alone. The key itself stands sealed in the first line of each object, so a list reads that line of every object below the prefix.
+- **C:** as A while there is room, which is a stored part of at most 255 characters in a stored name of at most 600. Else the name is an HMAC of the part and the key above it, and the object is read as in B. Such a name stands behind a sign that no sealed name begins with.
+
+**C is taken.** It lists as fast as A, and it takes long parts too.
+
+| | A | B | C |
+|---|---|---|---|
+| Longest part of a key | 143 bytes | 1,024 bytes | 1,024 bytes |
+| Most parts in a key | 33 | 29 | 31 |
+| Stored name of a key of 900 bytes in one part | 1,468 characters, too long for the store | 34 | 35 |
+
+The store took a part of at most 255 characters, and 1,015 characters were the longest whole name in parts of 100 that it took. 69 characters stand before the name of a space.
+
+### 100,000 keys
+
+"Flat" has all keys right below the prefix, "folders" has 100 in each of 1,000 folders. Time and calls are for one answer of at most 1,000 keys, where the line says nothing else. Memory is the most that the program held more than before.
+
+| Case | A | B | C |
+|---|---|---|---|
+| Flat, first page | 6.4 s, 100 calls, 9 MB | 42.5 s, 100,100 calls, 66 MB | 4.8 s, 100 calls, 10 MB |
+| Flat, a page from the middle | 5.3 s, 100 calls, 12 MB | 27.7 s, 100,100 calls, 66 MB | 3.0 s, 100 calls, 10 MB |
+| Flat, all keys held at once | 3.0 s, 100 calls, 72 MB | 27.1 s, 100,100 calls, 106 MB | 3.0 s, 100 calls, 60 MB |
+| Folders, first page | 0.8 s, 11 calls, 5 MB | 2.7 s, 3,011 calls, 41 MB | 1.5 s, 11 calls, 5 MB |
+| Folders, a page from the middle | 0.8 s, 12 calls, 5 MB | 1.6 s, 3,112 calls, 39 MB | 1.1 s, 12 calls, 5 MB |
+| Folders, all keys held at once | 10.0 s, 1,001 calls, 68 MB | 33.4 s, 103,001 calls, 116 MB | 12.7 s, 1,001 calls, 69 MB |
+| Folders, the folders alone | 0.5 s, 1 call | 0.9 s, 2,001 calls | 0.5 s, 1 call |
+| Put if absent, 100 callers for one key | 1 won | 1 won | 1 won |
+
+10,000 flat keys of 900 bytes, which C names as B does: the first page took B 3.9 s and C 6.1 s, each with 10,010 calls.
+
+The other work on the machine moved the times by up to a factor of two: A and C run the same code on the flat keys. The calls do not depend on it.
+
+### What follows
+
+- **A list of a prefix without a slash behind it reads the whole folder**, since the order of the stored names is not that of the keys. 100,000 keys in one folder cost 100 calls and 3 to 5 seconds for every page. An application that has so many makes folders.
+- A page holds only its 1,000 keys in memory, so memory does not grow with the folder.
+- **A stored name that does not fit is refused** with `KeyTooLongError`. That meets a key of more than about 31 parts.
+- The first line of each object has a fixed size of 4,096 bytes, so the size of an object in a list follows from the listing of the store and costs no call. The time and the ETag come from that listing too. Reading the head of each of the 1,000 objects of a page instead took 1,000 calls more.
+- The ETag is that of the stored object, in the form with a hyphen, which says in S3 that it is no MD5 of the bytes. An MD5 would have to stand in the head of each object, which a list does not read.
+
+### What the store learns
+
+How many parts a key has, which objects lie in one folder, and the size and time of each object. With A and C also the length of each part. The same part in the same folder has the same name for ever, so whoever watches sees that a key came back. With A and C the same part in another folder has another name; with B it has the same one, which shows more. No part of a key can be read, and a guess cannot be checked without the key of the space.

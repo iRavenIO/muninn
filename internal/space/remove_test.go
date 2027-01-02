@@ -46,7 +46,7 @@ func TestRemoveSpace(t *testing.T) {
 		require.LessOrEqual(t, removed, 5)
 		total += removed
 	}
-	require.Equal(t, 12, total)
+	require.Equal(t, 13, total)
 	require.ElementsMatch(t, []string{longer, shared}, w.mem.under(""))
 	for _, k := range []string{"head", "size"} {
 		_, ok, err := w.cache.Get(t.Context(), cache.Key("muninn", k, w.id.Owner()))

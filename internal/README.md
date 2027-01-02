@@ -18,6 +18,7 @@ All the Go code of Muninn but its settings.
 | [`s3/sign`](s3/sign/README.md) | the signature of a request to the S3 door, and the body that it covers |
 | [`search`](search/README.md) | the search index of a space: its pieces, its words, and how two lists become one |
 | [`embed`](embed/README.md) | the calls that ask Huginn for vectors |
+| [`ledger`](ledger/README.md) | tells Vör, the ledger, of who reaches a shared space and of what was erased |
 | [`index`](index/README.md) | the work of the service `index` |
 | [`show`](show/README.md) | what more than one service says of a file |
 | [`sqlbox`](sqlbox/README.md) | SQL of a stranger on one table file, and nothing else |

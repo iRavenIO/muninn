@@ -66,6 +66,23 @@ func (s *Spaces) Remains(ctx context.Context, id ID) (int, error) {
 	}
 }
 
+// Count is how many objects a space has beside its header.
+func (s *Spaces) Count(ctx context.Context, id ID) (int, error) {
+	n := 0
+	for after := ""; ; {
+		page, err := s.Objects.List(ctx, id.Key(""), after)
+		if err != nil || len(page) == 0 {
+			return n, err
+		}
+		for _, o := range page {
+			if o.Key != id.Key(HeaderName) {
+				n++
+			}
+		}
+		after = page[len(page)-1].Key
+	}
+}
+
 // RemoveSpace removes at most most objects of a space whose header is gone, and says whether that was all.
 //
 // A header may come back meanwhile. So nothing goes before the whole listing was without one, and it is looked for

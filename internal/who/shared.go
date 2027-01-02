@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/iRavenIO/muninn/internal/domain"
+	"github.com/iRavenIO/muninn/internal/ledger"
 	"github.com/iRavenIO/muninn/internal/space"
 	"github.com/iRavenIO/odin/pkg/cache"
 	"github.com/iRavenIO/odin/pkg/credential"
@@ -138,6 +139,12 @@ func (g *Gate) changing(ctx context.Context, id string, write func() error) erro
 		logx.Event(ctx, "muninn.shared.mark_not_written", logx.ID(id), logx.ErrorKind("cache"))
 	}
 	return err
+}
+
+// sharing makes a change of who reaches a shared space, between two records of the ledger. row is the space after it.
+func (g *Gate) sharing(ctx context.Context, row domain.SharedRow, change string, done *bool, write func() error) error {
+	return g.Ledger.Shared(ctx, ledger.Library{ID: row.ID, Everyone: row.Everyone, Read: row.Read, Write: row.Write}, change,
+		func() (bool, error) { err := g.changing(ctx, row.ID, write); return *done, err })
 }
 
 func invalid(field, reason string, more ...any) error {
@@ -337,7 +344,7 @@ func (g *Gate) finishShared(ctx context.Context, row domain.SharedRow, actor que
 		return err
 	}
 	var done bool
-	if err := g.changing(ctx, id, func() (err error) { done, err = g.Table.Finish(ctx, id); return }); err != nil {
+	if err := g.sharing(ctx, row, "made", &done, func() (err error) { done, err = g.Table.Finish(ctx, id); return }); err != nil {
 		return err
 	}
 	if !done {
@@ -407,7 +414,12 @@ func (g *Gate) ChangeShared(ctx context.Context, c credential.Caller, id string,
 	}
 	row.Version, row.UpdatedAt = old.Version+1, g.Clock.Now()
 	var done bool
-	err = g.changing(ctx, id, func() (err error) { done, err = g.Table.Update(ctx, row, old.Version); return })
+	write := func() (err error) { done, err = g.Table.Update(ctx, row, old.Version); return }
+	if row.Everyone == old.Everyone && slices.Equal(row.Read, old.Read) && slices.Equal(row.Write, old.Write) {
+		err = g.changing(ctx, id, write) // only what it is called
+	} else {
+		err = g.sharing(ctx, row, "changed", &done, write)
+	}
 	switch {
 	case errors.Is(err, domain.ErrNameTaken):
 		return none, taken()
@@ -433,7 +445,8 @@ func (g *Gate) RemoveShared(ctx context.Context, c credential.Caller, id string)
 	if !row.Deleted {
 		var done bool
 		now := g.Clock.Now()
-		err := g.changing(ctx, id, func() (err error) { done, err = g.Table.Remove(ctx, id, now); return })
+		ended := domain.SharedRow{SharedSpace: domain.SharedSpace{ID: id}}
+		err := g.sharing(ctx, ended, "ended", &done, func() (err error) { done, err = g.Table.Remove(ctx, id, now); return })
 		if err != nil {
 			return err
 		}
@@ -469,7 +482,7 @@ func (g *Gate) dropGroup(ctx context.Context, group, id string) error {
 		row.Read, row.Write = without(row.Read, is), without(row.Write, is)
 		row.Version, row.UpdatedAt = was+1, g.Clock.Now()
 		var done bool
-		if err := g.changing(ctx, id, func() (err error) { done, err = g.Table.Update(ctx, row, was); return }); err != nil {
+		if err := g.sharing(ctx, row, "changed", &done, func() (err error) { done, err = g.Table.Update(ctx, row, was); return }); err != nil {
 			return err
 		}
 		if done {

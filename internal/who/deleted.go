@@ -183,14 +183,34 @@ func (g *Gate) removeHeader(ctx context.Context, owner string) error {
 		logx.Event(ctx, "muninn.space.not_proved", logx.ID(owner))
 		return notVisible()
 	}
-	// Proof: the owner's row in muninn_deleted_user, or deleted_at of the shared space, read just now.
-	if err := g.Spaces.Objects.Delete(ctx, id.Key(space.HeaderName)); err != nil {
+	if err := g.erase(ctx, id); err != nil {
 		return err
 	}
 	if err := g.Queue.Publish(ctx, sharedDeleted, muninn, map[string]any{"space": owner}); err != nil {
 		return errs.New("store_unavailable", map[string]any{"store": "queue"})
 	}
 	return nil
+}
+
+// erase deletes a header between two records of the ledger, for removeHeader alone. One that is gone already was told of when it went.
+func (g *Gate) erase(ctx context.Context, id space.ID) error {
+	// Proof: the owner's row in muninn_deleted_user, or deleted_at of the shared space, read by removeHeader just before.
+	remove := func() error { return g.Spaces.Objects.Delete(ctx, id.Key(space.HeaderName)) }
+	if g.Ledger.Teller == nil {
+		return remove()
+	}
+	there, err := g.Spaces.Headed(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !there {
+		return remove()
+	}
+	n, err := g.Spaces.Count(ctx, id)
+	if err != nil {
+		return err
+	}
+	return g.Ledger.Erased(ctx, id.Owner(), n, remove)
 }
 
 // notDeleted asks the table, each time, whether the user was deleted. When it cannot be known the answer is an error.

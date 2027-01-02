@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/iRavenIO/muninn/internal/embed"
+	"github.com/iRavenIO/muninn/internal/ledger"
 	"github.com/iRavenIO/muninn/internal/rqstore"
 	"github.com/iRavenIO/muninn/internal/seal"
 	"github.com/iRavenIO/muninn/internal/space"
@@ -84,6 +85,7 @@ func (p *program) gate(users *credential.Verifier) (*who.Gate, *seal.Keys) {
 		ExecTime: func() time.Duration { return time.Duration(p.settings.Int("muninn.sql.exec_ms")) * time.Millisecond },
 		Learn:    p.embedding().Learn}
 	return &who.Gate{
+		Ledger: ledger.Ledger{Teller: p.teller, Installation: p.tenant},
 		Spaces: &space.Spaces{Objects: store, Cache: p.cache, Queue: p.queue, Keys: keys, Clock: clock.System{},
 			Conditional: conditional, Lock: lock, Hold: hold,
 			CacheBytes: p.stateMemory,

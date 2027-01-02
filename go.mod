@@ -1,10 +1,12 @@
 module github.com/iRavenIO/muninn
 
-go 1.27
+go 1.27.0
 
 require (
 	github.com/getkin/kin-openapi v0.154.0
-	github.com/iRavenIO/odin v0.0.0-20270102043325-d56c6d1d1bdd
+	github.com/iRavenIO/aviary/go/record v0.1.1-0.20270102060449-1f84f0e3c8a8
+	github.com/iRavenIO/odin v0.0.0-20270102130001-def2538059d0
+	github.com/iRavenIO/vor v0.0.0-20270102122232-d8636e0e343f
 	github.com/minio/minio-go/v7 v7.4.1
 	github.com/nats-io/nats.go v1.56.0
 	github.com/ncruces/go-sqlite3 v0.39.0

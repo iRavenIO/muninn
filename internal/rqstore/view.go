@@ -134,7 +134,8 @@ func (t Views) Update(ctx context.Context, v domain.View, was int64) (bool, erro
 
 // Delete removes a section.
 func (t Views) Delete(ctx context.Context, id string) (bool, error) {
-	got, err := t.s.db.Exec(ctx, rq.Stmt{SQL: `DELETE FROM muninn_view WHERE tenant_id = ? AND id = ?`, Args: []any{t.s.tenant, id}})
+	got, err := t.s.db.Exec(ctx, rq.Stmt{SQL: `DELETE FROM muninn_view WHERE tenant_id = ? AND id = ?`, Args: []any{t.s.tenant, id}},
+		blank(rq.Stmt{SQL: `SELECT ? WHERE NOT EXISTS (SELECT 1 FROM muninn_view WHERE tenant_id = ? AND id = ?)`, Args: []any{id, t.s.tenant, id}}))
 	if err != nil {
 		return false, err
 	}

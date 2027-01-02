@@ -191,7 +191,9 @@ func (t Templates) Delete(ctx context.Context, id string) (bool, error) {
 			AND EXISTS (SELECT 1 FROM muninn_template WHERE tenant_id = ? AND id = ? AND used_at IS NULL)`,
 			Args: []any{t.s.tenant, id, t.s.tenant, id}},
 		rq.Stmt{SQL: `DELETE FROM muninn_template WHERE tenant_id = ? AND id = ? AND used_at IS NULL`,
-			Args: []any{t.s.tenant, id}}); err != nil {
+			Args: []any{t.s.tenant, id}},
+		blank(rq.Stmt{SQL: `SELECT made FROM muninn_request_key WHERE (made = ? OR made LIKE ? || '/%')
+			AND NOT EXISTS (SELECT 1 FROM muninn_template WHERE tenant_id = ? AND id = ?)`, Args: []any{id, id, t.s.tenant, id}})); err != nil {
 		return false, err
 	}
 	_, found, err := t.Row(ctx, id)

@@ -5,6 +5,7 @@ import (
 	"embed"
 
 	"github.com/iRavenIO/odin/pkg/settings"
+	"github.com/iRavenIO/vor/tell"
 )
 
 // Migrations is here because an embedded folder must lie below the file that embeds it.
@@ -27,6 +28,8 @@ func Settings() *settings.Set {
 		number("muninn.shared.max_mb", 10240, 1, 1048576),
 		number("muninn.s3.max_mb", 10240, 1, 1048576),
 		number("muninn.s3.upload_days", 7, 1, 90),
+		// How many records may wait for the ledger before an act that needs one is refused.
+		number("muninn.ledger.waiting", tell.Most, 1000, 1_000_000),
 		number("muninn.file.max_mb", 256, 1, 5120),
 		number("muninn.sql.query_ms", 2000, 1, 0),
 		number("muninn.sql.exec_ms", 10000, 1, 0),

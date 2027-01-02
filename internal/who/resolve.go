@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/iRavenIO/muninn/internal/domain"
+	"github.com/iRavenIO/muninn/internal/ledger"
 	"github.com/iRavenIO/muninn/internal/space"
 	"github.com/iRavenIO/muninn/internal/sqlbox"
 	"github.com/iRavenIO/odin/pkg/authz"
@@ -70,10 +71,12 @@ type Gate struct {
 	Views           Views
 	TableSchema     func(ctx context.Context, statements []string) (sqlbox.Schema, error)
 	DefaultLanguage func(ctx context.Context) string
-	Queue           queue.Publisher
-	Clock           clock.Clock
-	Tenant          string
-	BaseURL         string
+	// Ledger is told who can reach a shared space, and of each space that is erased.
+	Ledger  ledger.Ledger
+	Queue   queue.Publisher
+	Clock   clock.Clock
+	Tenant  string
+	BaseURL string
 	// MembersAccess is muninn.members.access, ConsentHours muninn.members.consent_hours; both are read at each use.
 	MembersAccess func() string
 	ConsentHours  func() int64

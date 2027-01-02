@@ -90,6 +90,27 @@ Optional: `ODIN_HTTP_ADDR` (`:8080`), `ODIN_INTERNAL_ADDR` (`:8081`: `/healthz`,
 
 Other settings come from Odin's settings, declared in `settings.go`.
 
+## What goes into the ledger
+
+[Vör](https://github.com/iRavenIO/vor) keeps sealed records of who did what. Where it is installed, the service `store` tells it of the acts below, before and after each. Where it is not, Muninn keeps nothing in its place.
+
+| Act | When | What it says |
+|---|---|---|
+| `library.shared` | a shared space was made or ended, or other groups can read or write it | the space, and who reaches it after the act: everyone, and the groups, at most 64 of each list by id |
+| `erased` | the header of a shared space or of a deleted user's space goes, and nothing in the space can be read any more | the space, its kind (`shared` or `own`), and how many objects it had |
+
+- No record holds a name that somebody wrote or anything of a space.
+- **What cannot be recorded first is not done**: `503 act_not_recorded`. What the service does by itself, such as the space of a deleted user, is tried again. While Vör is away the records wait on the disk, up to `muninn.ledger.waiting` (100,000).
+- A first record without a second means that nobody knows how the act ended.
+- A new shared space whose record was refused stays closed until a repeat or the service finishes it.
+
+Each copy of `store` is a sender of its own and needs:
+
+1. a folder of its own that outlives it and that the user of the container can write: `ODIN_VOR_DIR`, or `/var/lib/odin/vor`. It is not the work folder, which is emptied;
+2. a key with the scope `vor.send` in a file: `ODIN_VOR_TOKEN_FILE`, or `/var/run/odin/vor.token`;
+3. `ODIN_VOR_URL`, when Vör is not reached at `ODIN_BASE_URL`;
+4. somebody who approves the sender `muninn` in Vör.
+
 ## Test
 
 ```sh

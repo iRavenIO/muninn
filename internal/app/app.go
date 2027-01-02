@@ -2,6 +2,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -44,6 +45,8 @@ import (
 	"github.com/iRavenIO/odin/pkg/sealer"
 	"github.com/iRavenIO/odin/pkg/settings"
 	"github.com/iRavenIO/odin/pkg/version"
+	"github.com/iRavenIO/vor/send"
+	"github.com/iRavenIO/vor/tell"
 )
 
 const (
@@ -72,13 +75,18 @@ type boot struct {
 	keyURL, keyRole, keyTokenFile              string
 	workDir                                    string
 	httpAddr, internalAddr                     string
-	proxies                                    int
-	debug                                      bool
+	// Where Vör is, the folder in which the records for it wait, and the file with the key that sends them.
+	vorURL, vorDir, vorTokenFile string
+	proxies                      int
+	debug                        bool
 }
 
 func readBoot(get func(string) string, command string) (boot, error) {
 	b := boot{
 		keyTokenFile: get("ODIN_KEYSERVICE_TOKEN_FILE"),
+		vorURL:       get("ODIN_VOR_URL"),
+		vorDir:       cmp.Or(get("ODIN_VOR_DIR"), "/var/lib/odin/vor"),
+		vorTokenFile: cmp.Or(get("ODIN_VOR_TOKEN_FILE"), "/var/run/odin/vor.token"),
 		httpAddr:     ":8080",
 		internalAddr: ":8081",
 		proxies:      1,
@@ -144,6 +152,7 @@ type program struct {
 	// turn is that of the memory of `index` in a container; nil elsewhere.
 	turn     turn
 	install  *install.Reader
+	teller   *tell.Teller
 	files    fs.FS
 	settings *settings.Set
 	// keys are the space keys the service holds; nil for a service that opens no space.
@@ -186,10 +195,15 @@ func (p *program) open() (err error) {
 	p.settings = root.Settings().OpenWith(p.sealer)
 	p.install = install.NewReader(p.cache, clock.System{})
 	p.files = root.Migrations
-	return nil
+	p.teller, err = tell.New(tell.Options{Service: product, Dir: p.vorDir, Address: cmp.Or(p.vorURL, p.baseURL), Audience: p.baseURL,
+		Credential: send.TokenFile(p.vorTokenFile), Install: p.install, Most: func() int64 { return p.settings.Int("muninn.ledger.waiting") }})
+	return err
 }
 
 func (p *program) close() {
+	if p.teller != nil {
+		_ = p.teller.Close()
+	}
 	if p.listener != nil {
 		p.listener.nc.Close()
 	}
@@ -392,6 +406,8 @@ func (p *program) serve(ctx context.Context) error {
 		memoryGauges(metrics)
 	}
 	if p.service == "store" {
+		// Only this service tells the ledger of something, and needs a folder for it.
+		work.Go(func() { p.teller.Run(background) })
 		work.Go(func() {
 			p.events(background, "muninn-store-groups", "odin.heimdall.group.deleted", p.gates.GroupDeleted)
 		})

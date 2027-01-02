@@ -103,7 +103,9 @@ func TestRead_Refused(t *testing.T) {
 		"metadata that is not signed": {func(r *http.Request) { r.Header.Set("X-Amz-Meta-Two", "x") }, "AccessDenied"},
 		"no token":                    {func(r *http.Request) { r.Header.Del("X-Amz-Security-Token") }, "AccessDenied"},
 		"no signature":                {func(r *http.Request) { r.Header.Del("Authorization") }, "AccessDenied"},
-		"a bearer token":              {func(r *http.Request) { r.Header.Set("Authorization", "Bearer x") }, "InvalidRequest"},
+		"a bearer without a token":    {func(r *http.Request) { r.Header.Set("Authorization", "Bearer ") }, "InvalidRequest"},
+		"a bearer and a signature":    {func(r *http.Request) { r.Header.Add("Authorization", "Bearer x") }, "InvalidRequest"},
+		"another kind":                {func(r *http.Request) { r.Header.Set("Authorization", "Basic x") }, "InvalidRequest"},
 		"another region": {func(r *http.Request) {
 			r.Header.Set("Authorization", strings.Replace(r.Header.Get("Authorization"), "/odin/s3", "/eu-west-1/s3", 1))
 		}, "AuthorizationHeaderMalformed"},
@@ -168,6 +170,24 @@ func TestBody_SignedChunks(t *testing.T) {
 			require.Error(t, err, what)
 		}
 	}
+}
+
+func TestBody_ChunksBehindABearerToken(t *testing.T) {
+	body := strings.Repeat("0123456789", 20_000)
+	read := func(raw []byte) ([]byte, error) {
+		r, when := at(t, raw)
+		r.Header.Set("Authorization", "Bearer "+token)
+		return whole(r, when)
+	}
+	raw := chunked(t, body, nil)
+	got, err := read(bytes.Replace(raw, []byte("chunk-signature="), []byte("chunk-signature=0"), 1))
+	require.NoError(t, err)
+	require.Equal(t, body, string(got))
+
+	_, err = read(bytes.Replace(raw, []byte("10000;"), []byte("0;"), 1))
+	require.Error(t, err, "a chunk that is left out")
+	_, err = read(chunked(t, body, http.Header{"X-Amz-Checksum-Crc32c": {"2QLB+w=="}}))
+	require.Equal(t, "BadDigest", code(t, err))
 }
 
 func TestSums_OfTheWordThatEverybodyUses(t *testing.T) {

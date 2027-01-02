@@ -98,6 +98,8 @@ make itest                                   # needs the development stack
 
 The integration tests need the development stack of [`odin`](https://github.com/iRavenIO/odin), cloned beside this repository (`../odin/dev/up.sh`). Without it they are skipped, and a skipped test is not a pass. They also skip, with `NOT RUN`, when Muninn's tables are in the stack already. Do not end a test run by force: its cleanup does not run then.
 
+One of them, `TestTheContractsOfSkein`, puts the service behind two contracts of [Skein](https://github.com/iRavenIO/Skein), for SQL and for vectors, through the [drivers for it](https://github.com/iRavenIO/skein-odin/blob/main/docs/data.md). It also needs `uv` and the network.
+
 ## Map
 
 | Path | What it holds |
@@ -106,6 +108,7 @@ The integration tests need the development stack of [`odin`](https://github.com/
 | [`internal`](internal/README.md) | all the Go code |
 | [`migrations`](migrations/README.md) | tables |
 | [`scripts`](scripts/README.md) | the check of a release's number, and the measurement of collections |
+| [`test/contract`](test/contract/test_service.py) | the contracts of Skein that the service keeps |
 | [`docs/measurements.md`](docs/measurements.md) | what was measured, and how |
 | `settings.go` | the settings Muninn declares, and the embedded migrations |
 | `openapi.yaml` | every route; a test keeps it equal to the code |

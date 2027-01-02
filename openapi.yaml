@@ -613,7 +613,7 @@ paths:
     delete:
       operationId: deleteSpaceCollectionItems
       summary: Delete items by their ids, or by their tags.
-      description: "An id that is not there is passed over. When there is nothing to delete nothing is written, and commit is the newest one. It works in a full space too. 400 invalid_request with the reason too_many when a filter finds more than one commit takes: nothing is deleted, and a narrower filter or ids go on. 413 segments_full past 1,099 writes."
+      description: "An id that is not there is passed over. When there is nothing to delete nothing is written, and commit is the newest one. It works in a full space too. 400 invalid_request with the reason too_many when a filter finds more than one commit takes: nothing is deleted, and a narrower filter or ids go on. Past 1,099 writes that are not merged yet it is 503 store_unavailable with the reason segments_full: the same request succeeds after the next merge."
       parameters:
         - { name: space, in: path, required: true, schema: { type: string }, description: "me, a usr_ id or a spc_ id" }
         - { name: collection, in: path, required: true, schema: { type: string }, description: "a col_ id" }

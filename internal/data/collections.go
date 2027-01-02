@@ -735,6 +735,10 @@ func (h *Handlers) deleteItems(w http.ResponseWriter, r *http.Request) error {
 	}
 	out, err := h.add(ctx, r, wr, p, adding{key: key, request: asked(r, body), segments: cmp.Or(h.maxSegments, maxSegments) + moreMarks, need: need,
 		read: func(*vec.Set) error { return nil }, next: next})
+	if errs.Is(err, "segments_full") {
+		// A merge makes room by itself, so this is no answer to keep for the key.
+		err = errs.New("store_unavailable", map[string]any{"reason": "segments_full"})
+	}
 	if err != nil {
 		return told(err)
 	}

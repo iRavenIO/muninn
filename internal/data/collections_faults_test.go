@@ -266,6 +266,14 @@ func TestCollections_Limits(t *testing.T) {
 	got = w.add(id, items(9, 1)...)
 	require.Equal(t, 413, got.status)
 	require.Equal(t, "segments_full", got.said(t))
+	// A deletion that finds no room gets in with the same key when a merge has made some.
+	w.h.maxSegments = 3 - moreMarks
+	remove := func() answer {
+		return w.do(w.token, "DELETE", collections+"/"+id+"/items", `{"ids":["none"]}`, "Idempotency-Key", "late")
+	}
+	require.Equal(t, "store_unavailable segments_full", remove().said(t))
+	w.h.maxSegments = 3
+	require.Equal(t, 200, remove().status)
 	// What is there can still be deleted.
 	w.removed(id, 1, map[string]any{"ids": []string{"0"}})
 	require.Equal(t, 2, w.holds(id))

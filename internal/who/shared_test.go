@@ -1,6 +1,7 @@
 package who
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"strconv"
@@ -236,6 +237,42 @@ func TestShared_Add_BrokenBetween(t *testing.T) {
 		require.False(t, r.Making, r.Name)
 		require.Equal(t, "write", w.may(member("owner"), r.ID))
 	}
+}
+
+// late is a table in which something happens between the look for a name and the row.
+type late struct {
+	*whotest.Table
+	before func()
+}
+
+func (l *late) Insert(ctx context.Context, row domain.SharedRow) error {
+	if before := l.before; before != nil {
+		l.before = nil
+		before()
+	}
+	return l.Table.Insert(ctx, row)
+}
+
+// Of two requests with one name at once, the second can finish what the first one broke off, and gets a conflict only for a space
+// that is there.
+func TestShared_Add_TwoAtOnce(t *testing.T) {
+	w := newShared(t)
+	table := &late{Table: w.table}
+	w.g.Table = table
+	table.before = func() {
+		w.mem.down = true
+		_, err := w.g.AddShared(t.Context(), w.admin, named("s", true, nil, nil))
+		require.Error(t, err)
+		w.mem.down = false
+	}
+	_, err := w.g.AddShared(t.Context(), w.admin, named("s", true, nil, nil))
+	refused(t, err, "store_unavailable")
+	w.clock.Add(time.Minute)
+	require.Equal(t, "write", w.may(member("owner"), w.add(named("s", true, nil, nil)).ID))
+
+	table.before = func() { w.add(named("t", true, nil, nil)) }
+	_, err = w.g.AddShared(t.Context(), w.admin, named("t", true, nil, nil))
+	refused(t, err, "version_conflict")
 }
 
 func TestShared_Change(t *testing.T) {

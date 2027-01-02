@@ -279,7 +279,7 @@ func (g *Gate) AddShared(ctx context.Context, c credential.Caller, r domain.Shar
 			return none, unknownTemplate()
 		}
 		if err := g.Table.Insert(ctx, row); errors.Is(err, domain.ErrNameTaken) {
-			return none, taken()
+			return none, g.takenMeanwhile(ctx, r)
 		} else if errors.Is(err, domain.ErrTooMany) {
 			return none, errs.New("invalid_request", map[string]any{"reason": "too_many", "max": domain.MaxShared})
 		} else if err != nil {
@@ -309,6 +309,19 @@ func (g *Gate) AddShared(ctx context.Context, c credential.Caller, r domain.Shar
 	row.Making = false
 	g.audit(ctx, actorOf(c), sharedKind, row.ID)
 	return row, nil
+}
+
+// takenMeanwhile is the answer to a name that another request took after it was looked for. While that one still makes its space, or
+// when its row is gone again, a repeat can get the name or finish the space.
+func (g *Gate) takenMeanwhile(ctx context.Context, r domain.SharedRequest) error {
+	other, found, err := g.Table.Named(ctx, *r.Name)
+	switch {
+	case err != nil:
+		return err
+	case !found, other.Making && !other.Deleted && (r.TemplateID == nil || *r.TemplateID == other.TemplateID):
+		return beingMade()
+	}
+	return taken()
 }
 
 // foundShared answers with the space that an earlier run of the same request made before it broke off, and finishes it

@@ -151,7 +151,7 @@ func TestInstallation_TwoOnOneCacheAndOneQueue(t *testing.T) {
 		})
 		p := &program{service: "index", boot: boot{name: name, baseURL: "https://muninn.test", tenant: tenant, dbURL: stack.Var("ODIN_MUNINN_DB_URL"),
 			cacheURL: cacheUser(t, stack, name), queueURL: urls[name], keyURL: stack.Var("ODIN_KEYSERVICE_URL"),
-			keyTokenFile: stack.KeyServiceTokenFile()}}
+			keyTokenFile: stack.KeyServiceTokenFile(), vorDir: t.TempDir(), vorTokenFile: "/none"}}
 		t.Cleanup(p.close)
 		require.NoError(t, p.open())
 		require.NoError(t, p.queue.EnsureStreams(ctx, product))

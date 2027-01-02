@@ -520,9 +520,20 @@ type across struct {
 	source   *ranged
 }
 
+// list gives the parts of an upload that was completed.
+func (a *Area) list(ctx context.Context, k []byte, id string) (l partList, err error) {
+	b, err := a.small(ctx, k, partsDir+id+"/"+listName)
+	if err != nil {
+		return l, err
+	}
+	if json.Unmarshal(b, &l) != nil || l.V != HeadForm {
+		return l, errs.New("internal_error")
+	}
+	return l, nil
+}
+
 func (o *Opened) across(from, to int64) (*across, error) {
-	dir := partsDir + o.Head.Parts.Upload + "/"
-	b, err := o.a.small(o.ctx, o.key, dir+listName)
+	l, err := o.a.list(o.ctx, o.key, o.Head.Parts.Upload)
 	if errs.Is(err, "not_found") {
 		// The object was written over just now: whoever asks again gets the new one.
 		err = errs.New("store_unavailable", map[string]any{"store": "object"})
@@ -530,8 +541,7 @@ func (o *Opened) across(from, to int64) (*across, error) {
 	if err != nil {
 		return nil, err
 	}
-	var l partList
-	if json.Unmarshal(b, &l) != nil || l.V != HeadForm || !bytes.Equal(l.Key, o.Head.Key) {
+	if !bytes.Equal(l.Key, o.Head.Key) {
 		return nil, errs.New("internal_error")
 	}
 	return &across{o: o, ctx: o.ctx, parts: l.Parts, from: from, to: to}, nil

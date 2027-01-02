@@ -46,6 +46,10 @@ assert s3.list_parts(Bucket="me", Key="boto/never", UploadId=upload)["Parts"][0]
 assert [u["Key"] for u in s3.list_multipart_uploads(Bucket="me")["Uploads"]] == ["boto/never"]
 s3.abort_multipart_upload(Bucket="me", Key="boto/never", UploadId=upload)
 assert "Uploads" not in s3.list_multipart_uploads(Bucket="me")
+rules = [{"ID": "tmp", "Status": "Enabled", "Filter": {"Prefix": "tmp/"}, "Expiration": {"Days": 2}}]
+s3.put_bucket_lifecycle_configuration(Bucket="me", LifecycleConfiguration={"Rules": rules})
+assert s3.get_bucket_lifecycle_configuration(Bucket="me")["Rules"] == rules
+s3.delete_bucket_lifecycle(Bucket="me")
 for k in keys:
     s3.delete_object(Bucket="me", Key=k)
 assert s3.list_objects_v2(Bucket="me", Prefix="boto/")["KeyCount"] == 0

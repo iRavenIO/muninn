@@ -3,6 +3,7 @@ package index
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/iRavenIO/muninn/internal/alert"
 	"github.com/iRavenIO/muninn/internal/space"
@@ -138,7 +139,13 @@ func (w *Worker) daily(ctx context.Context, id space.ID, lease *space.Lease, who
 	if err := w.leftovers(ctx, sp, now); err != nil {
 		return false, err
 	}
+	// What is wrong in the area of the S3 door stops nothing else.
+	aged := w.area(ctx, sp, id, now)
+	if ctx.Err() != nil || unavailable(aged) {
+		return false, aged
+	}
 	more, failed := index()
+	failed = errors.Join(aged, failed)
 	if ctx.Err() != nil || unavailable(failed) {
 		return false, failed
 	}
@@ -160,4 +167,18 @@ func (w *Worker) daily(ctx context.Context, id space.ID, lease *space.Lease, who
 		return false, err
 	}
 	return more, errors.Join(sp.Tell(ctx), failed)
+}
+
+// area removes what ends by its age in the area of the S3 door.
+func (w *Worker) area(ctx context.Context, sp *space.Space, id space.ID, now time.Time) error {
+	if w.UploadsFor == nil {
+		return nil
+	}
+	n, err := sp.EndByAge(ctx, now, w.UploadsFor())
+	w.count("s3_objects_ended", n.Objects)
+	w.count("s3_uploads_ended", n.Uploads)
+	if all := n.Objects + n.Uploads; all > 0 {
+		logx.Event(ctx, "muninn.s3.ended", logx.ID(id.Owner()), logx.Count(all))
+	}
+	return err
 }

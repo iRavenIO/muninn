@@ -7,6 +7,7 @@ The service `s3`: the object calls of S3 on the area of a space. What a caller s
 | `door.go` | the routes and their rules, what stands before the router, and the form of every error |
 | `calls.go` | put, get, delete, and what is about a whole space |
 | `parts.go` | the calls of an upload in parts |
+| `age.go` | the rules by which objects end |
 | `list.go` | the list |
 | [`sign`](sign/README.md) | the signature and the body |
 | `testdata/clients` | what the real clients do in the test |

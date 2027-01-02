@@ -63,7 +63,7 @@ func removingKey(owner string) string { return cache.Key("muninn", "index", "rem
 
 // what is counted, for the metric muninn_index_total.
 var counted = []string{"merged", "rows_dropped", "snapshots", "versions_dropped", "files_purged", "objects_removed", "log_removed",
-	"snapshots_removed", "spaces_removed", "indexed", "embedded", "skipped", "failed"}
+	"snapshots_removed", "spaces_removed", "s3_objects_ended", "s3_uploads_ended", "indexed", "embedded", "skipped", "failed"}
 
 // Worker is one copy of the service. Its fields are set once, before the first use. It works on one space at a time.
 type Worker struct {
@@ -82,6 +82,8 @@ type Worker struct {
 	// Ready says that the settings were read. Before that the usual values would stand for what the installation chose.
 	Ready  func() bool
 	Policy func() space.Policy
+	// UploadsFor is how long an upload in parts may stay open in the area of the S3 door. nil leaves the areas alone.
+	UploadsFor func() time.Duration
 	// Bounds are those of a merged segment. Memory is the most that one merge may take.
 	Bounds func() vec.Bounds
 	Memory func() int64

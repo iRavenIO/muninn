@@ -173,7 +173,7 @@ func (k *keyed) count(from string, args ...any) (n int) {
 	return n
 }
 
-// place is where the cache keeps the answer of the key.
+// place is where the cache says that the key was used.
 func (k *keyed) place(key string) string {
 	sum := sha256.Sum256([]byte(key))
 	return cache.Key(product, "idem", k.admin, hex.EncodeToString(sum[:]))
@@ -312,10 +312,23 @@ func TestOnce_RoutesOfTheTables(t *testing.T) {
 		require.Equal(t, 2, k.count(answered+"made LIKE ? || '%'", id))
 		rows := k.count("muninn_shared_space")
 		require.Equal(t, 204, k.ask("DELETE", "/admin/shared/"+id, "", "").status)
+		left, _, err := k.cache.Get(t.Context(), k.place(name+"_2"))
+		require.NoError(t, err)
+		require.NotContains(t, left, name, "the cache has the answer")
 		require.Zero(t, k.count(answered+"made LIKE ? || '%'", id))
 		k.lose(name + "_2")
 		require.Equal(t, 404, k.post("/admin/shared", body, name+"_2").status)
 		require.Equal(t, rows, k.count("muninn_shared_space"))
+	})
+
+	t.Run("deletion_of_a_template_or_a_section_takes_the_answers", func(t *testing.T) {
+		for path, body := range map[string]string{"/admin/templates": `{"name":"gone","for":"user","items":[]}`, "/admin/views": aView} {
+			id := k.made(path, body, "gone"+path)
+			require.Equal(t, 1, k.count(answered+"made = ?", id))
+			require.Equal(t, 204, k.ask("DELETE", path+"/"+id, "", "").status)
+			require.Zero(t, k.count(answered+"made = ?", id))
+			require.Equal(t, 1, k.count("muninn_request_key WHERE made = ?", id), "a repeat makes nothing")
+		}
 	})
 
 	t.Run("nothing_made", func(t *testing.T) {

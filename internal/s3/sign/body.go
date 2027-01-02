@@ -216,9 +216,10 @@ func (b *Body) verify() error {
 	return b.follows(b.signed.seal(b.signed.key, algorithm+"-PAYLOAD", b.before, hashOf(""), hex.EncodeToString(b.piece.Sum(nil))), b.chunk)
 }
 
-// follows compares a signature within the body, which the next one is made from.
+// follows compares a signature within the body, which the next one is made from. Behind a bearer token the client signed with a key
+// that nobody knows here, so only the lengths and the check sums hold.
 func (b *Body) follows(want, given string) error {
-	if want != given {
+	if !b.signed.bearer && want != given {
 		return refuse("SignatureDoesNotMatch", "The signature of a part of the body is wrong.")
 	}
 	b.before = want

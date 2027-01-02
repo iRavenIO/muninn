@@ -3,9 +3,15 @@
 package s3_test
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,6 +26,45 @@ import (
 // those that a runner does not bring: rclone, and the JavaScript SDK from the folder in MUNINN_S3_NODE.
 func TestClients(t *testing.T) {
 	w := newWorldOn(t, realStore(t), time.Now())
+	w.clients(t, w.env())
+}
+
+// The same clients with a pair that means nothing, behind a gateway that puts the credential over their signature.
+func TestClients_BehindAGateway(t *testing.T) {
+	w := newWorldOn(t, realStore(t), time.Now())
+	to, err := url.Parse(w.base)
+	require.NoError(t, err)
+	proxy := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+		r.SetURL(to)
+		r.Out.Header.Set("Authorization", "Bearer "+w.token)
+	}}
+	gateway := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		proxy.ServeHTTP(smallNames{rw}, r)
+	}))
+	t.Cleanup(gateway.Close)
+	env := slices.DeleteFunc(w.env(), func(v string) bool { return strings.HasPrefix(v, "AWS_SESSION_TOKEN=") })
+	w.clients(t, append(env, "ENDPOINT="+gateway.URL+"/muninn/s3", "AWS_SECRET_ACCESS_KEY=odin"))
+}
+
+// smallNames writes the names of metadata in small letters, as the door does. Go would begin them with capitals, and boto3 gives them
+// as they come.
+type smallNames struct{ http.ResponseWriter }
+
+func (s smallNames) Unwrap() http.ResponseWriter { return s.ResponseWriter }
+
+func (s smallNames) WriteHeader(status int) {
+	h := s.Header()
+	for name, v := range h {
+		if small := strings.ToLower(name); strings.HasPrefix(small, "x-amz-meta-") {
+			delete(h, name)
+			h[small] = v
+		}
+	}
+	s.ResponseWriter.WriteHeader(status)
+}
+
+func (w *world) clients(t *testing.T, env []string) {
+	t.Helper()
 	runs := map[string][]string{
 		"boto.py": {"uv", "run", "--no-project", "--with", "boto3==1.43.50", "python"},
 		"cli.sh":  {"sh"},
@@ -41,7 +86,7 @@ func TestClients(t *testing.T) {
 			}
 			cmd := exec.CommandContext(t.Context(), run[0], append(run[1:], file)...)
 			cmd.Dir = dir
-			cmd.Env = w.env()
+			cmd.Env = env
 			out, err := cmd.CombinedOutput()
 			require.NoError(t, err, "%s", out)
 		})

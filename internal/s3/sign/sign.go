@@ -43,8 +43,10 @@ func sum(key []byte, text string) []byte {
 
 // Signed is what a request says of its signature, before the signature is checked.
 type Signed struct {
-	// Token is the credential that the caller sent as the session token.
+	// Token is the credential that the caller sent as the session token, or as a bearer token.
 	Token string
+	// bearer tells that the token came by itself, so there is no signature to check.
+	bearer bool
 
 	at, day   string
 	headers   []string
@@ -65,8 +67,11 @@ func Read(r *http.Request, now time.Time) (*Signed, error) {
 		return nil, refuse("AccessDenied", "The request is not signed.")
 	}
 	name, rest, _ := strings.Cut(given[0], " ")
+	if token := strings.TrimSpace(rest); len(given) == 1 && strings.EqualFold(name, "Bearer") && token != "" {
+		return &Signed{Token: token, bearer: true}, nil
+	}
 	if len(given) > 1 || name != algorithm {
-		return nil, refuse("InvalidRequest", "The signature must be of the kind "+algorithm+".")
+		return nil, refuse("InvalidRequest", "The signature must be of the kind "+algorithm+", or a bearer token must come in its place.")
 	}
 	s := &Signed{Token: r.Header.Get("X-Amz-Security-Token")}
 	var credential string
@@ -112,8 +117,12 @@ func Read(r *http.Request, now time.Time) (*Signed, error) {
 	return s, nil
 }
 
-// Check compares the signature with the one that the secret of the token gives.
+// Check compares the signature with the one that the secret of the token gives. A bearer token has none: whoever holds the token
+// could make the signature, so it would prove nothing more.
 func (s *Signed) Check(r *http.Request) error {
+	if s.bearer {
+		return nil
+	}
 	key := sum(sum(sum(sum([]byte("AWS4"+Secret(s.Token)), s.day), Region), "s3"), "aws4_request")
 	want := s.seal(key, algorithm, hashOf(canonical(r, s.headers)))
 	if !hmac.Equal([]byte(want), []byte(s.signature)) {

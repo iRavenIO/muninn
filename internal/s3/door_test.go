@@ -285,14 +285,41 @@ func TestDoor_Signature(t *testing.T) {
 	refused("SignatureDoesNotMatch", 403, func(r *http.Request) { r.URL.Path = "/muninn/s3/me/b" })
 	refused("AccessDenied", 403, func(r *http.Request) { r.Header.Set("X-Amz-Meta-A", "added on the way") })
 	refused("RequestTimeTooSkewed", 403, func(*http.Request) { w.clock.Add(16 * time.Minute) })
-	r, err := http.NewRequestWithContext(t.Context(), "GET", w.base+"/muninn/s3/me/a", nil)
-	require.NoError(t, err)
-	r.Header.Set("Authorization", "Bearer "+w.token)
-	require.NotEqual(t, 200, w.send(r).status, "a credential alone opens nothing")
-
 	a := w.send(w.request("no-token", "GET", "me/a", "", ""))
 	require.Equal(t, 403, a.status)
 	require.Equal(t, "InvalidToken", a.code(t))
+}
+
+// A gateway puts the credential over the signature of a program that holds none.
+func TestDoor_ABearerTokenInPlaceOfTheSignature(t *testing.T) {
+	w := newWorld(t)
+	bearer := func(token, method, key, body string, headers ...string) answer {
+		r := w.request("what-the-program-sent", method, key, "", body, headers...)
+		r.Header.Set("Authorization", "Bearer "+token)
+		return w.send(r)
+	}
+	a := bearer(w.token, "PUT", "me/a", "hello world")
+	require.Equal(t, 200, a.status, a.body)
+	require.Equal(t, "hello world", bearer(w.token, "GET", "me/a", "").body)
+	require.Equal(t, "hello world", w.do("GET", "me/a", "", "").body)
+
+	a = bearer(w.token, "PUT", "me/a", "after", "X-Amz-Content-Sha256", strings.Repeat("0", 64))
+	require.Equal(t, 400, a.status, a.body)
+	require.Equal(t, "hello world", w.do("GET", "me/a", "", "").body)
+
+	a = bearer("no-token", "GET", "me/a", "")
+	require.Equal(t, 403, a.status)
+	require.Equal(t, "InvalidToken", a.code(t))
+
+	// The token of another person opens their own area only.
+	other := ids.New("usr")
+	w.issuer.User(t, other, nil)
+	require.Equal(t, 404, bearer(w.issuer.Token(t, map[string]any{"sub": other}), "GET", "me/a", "").status)
+
+	// The session token that the program sent counts for nothing.
+	r := w.request(w.token, "GET", "me/a", "", "")
+	r.Header.Set("Authorization", "Bearer no-token")
+	require.Equal(t, 403, w.send(r).status)
 }
 
 func TestDoor_WhoReachesWhat(t *testing.T) {

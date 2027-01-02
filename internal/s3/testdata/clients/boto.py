@@ -1,7 +1,6 @@
 import os
 
 import boto3
-from boto3.s3.transfer import TransferConfig
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
@@ -34,12 +33,19 @@ assert keys == [key, "boto/lock"] + [f"boto/many/{n}" for n in range(5)], keys
 level = s3.list_objects_v2(Bucket="me", Prefix="boto/", Delimiter="/")
 assert [p["Prefix"] for p in level["CommonPrefixes"]] == ["boto/a folder/", "boto/many/"], level
 with open("large", "wb") as f:
-    f.write(os.urandom(20_000_000))
-s3.upload_file("large", "me", "boto/many/large", Config=TransferConfig(multipart_threshold=5 << 30))
+    f.write(os.urandom(200_000_000))
+s3.upload_file("large", "me", "boto/many/large")
 s3.download_file("me", "boto/many/large", "back")
 with open("large", "rb") as f, open("back", "rb") as g:
     assert f.read() == g.read()
+assert s3.list_objects_v2(Bucket="me", Prefix="boto/many/large")["Contents"][0]["Size"] == 200_000_000
 keys.append("boto/many/large")
+upload = s3.create_multipart_upload(Bucket="me", Key="boto/never")["UploadId"]
+s3.upload_part(Bucket="me", Key="boto/never", UploadId=upload, PartNumber=1, Body=b"x")
+assert s3.list_parts(Bucket="me", Key="boto/never", UploadId=upload)["Parts"][0]["Size"] == 1
+assert [u["Key"] for u in s3.list_multipart_uploads(Bucket="me")["Uploads"]] == ["boto/never"]
+s3.abort_multipart_upload(Bucket="me", Key="boto/never", UploadId=upload)
+assert "Uploads" not in s3.list_multipart_uploads(Bucket="me")
 for k in keys:
     s3.delete_object(Bucket="me", Key=k)
 assert s3.list_objects_v2(Bucket="me", Prefix="boto/")["KeyCount"] == 0

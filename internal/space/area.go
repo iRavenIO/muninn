@@ -25,8 +25,10 @@ const areaDir = "s3/"
 // The first line of each object holds what belongs to it beside its bytes. Its size is fixed, so that the size of an object follows
 // from the list of the store.
 const (
-	headBytes  = 4096
-	firstPiece = 20 + 1<<20 + 16 // the sealed form of the first piece of an object, and what stands before it
+	headBytes = 4096
+	// pointerBytes is the whole of an object that came in parts: shorter than any other, so that a list knows it by its size.
+	pointerBytes = headBytes - 1
+	firstPiece   = 20 + 1<<20 + 16 // the sealed form of the first piece of an object, and what stands before it
 )
 
 var (
@@ -60,18 +62,20 @@ type Head struct {
 	// Headers are those that describe the bytes, such as Content-Type, and Meta is the caller's own.
 	Headers map[string]string `json:"headers,omitempty"`
 	Meta    map[string]string `json:"meta,omitempty"`
+	// Parts says that the bytes came in parts, and where they are.
+	Parts *composed `json:"parts,omitempty"`
 }
 
-// line is the first line of an object.
-func (h Head) line() ([]byte, error) {
+// line is the first line of an object, filled up to a number of bytes.
+func (h Head) line(size int) ([]byte, error) {
 	b, err := json.Marshal(h)
 	if err != nil {
 		return nil, err
 	}
-	if len(b) > headBytes {
+	if len(b) > size {
 		return nil, ErrHead
 	}
-	return append(b, bytes.Repeat([]byte(" "), headBytes-len(b))...), nil
+	return append(b, bytes.Repeat([]byte(" "), size-len(b))...), nil
 }
 
 // AreaObject is one object of an area.
@@ -118,8 +122,14 @@ func areaTag(stored string) string {
 	return stored + "-1"
 }
 
+// inParts is the size of an object that came in parts, as long as only the store was asked.
+const inParts = -1
+
 func told(o blob.Object) (AreaObject, error) {
 	n, err := seal.PlainSize(o.Size)
+	if err == nil && n == pointerBytes {
+		return AreaObject{Size: inParts, Modified: o.Modified, ETag: areaTag(o.ETag)}, nil
+	}
 	if err != nil || n < headBytes {
 		return AreaObject{}, errs.New("internal_error")
 	}
@@ -130,11 +140,13 @@ func told(o blob.Object) (AreaObject, error) {
 type Opened struct {
 	AreaObject
 	a         *Area
+	ctx       context.Context
 	key       []byte
 	at, full  string
 	size      int64
 	beginning []byte
 	rest      *ranged
+	joined    *across // what is read of the parts
 }
 
 // again is how often an object is opened anew that was written over meanwhile.
@@ -162,23 +174,30 @@ func (a *Area) Open(ctx context.Context, key string) (*Opened, error) {
 func (a *Area) open(ctx context.Context, key []byte, name string) (*Opened, error) {
 	o := &Opened{a: a, key: key}
 	o.at, o.full = a.at(name)
+	return o, o.look(ctx)
+}
+
+// look asks the store for the object and reads its head.
+func (o *Opened) look(ctx context.Context) error {
+	a := o.a
+	o.ctx = ctx
 	for try := 1; ; try++ {
 		stat, err := a.store().Stat(ctx, o.at)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if o.AreaObject, err = told(stat); err == nil {
 			o.size = stat.Size
 			err = o.first(ctx)
 		}
 		if err == nil {
-			return o, nil
+			return nil
 		}
 		if try == again || ctx.Err() != nil {
-			return nil, err
+			return err
 		}
 		if now, second := a.store().Stat(ctx, o.at); second != nil || now.ETag == stat.ETag {
-			return nil, errors.Join(second, err)
+			return errors.Join(second, err)
 		}
 	}
 }
@@ -193,8 +212,12 @@ func (o *Opened) first(ctx context.Context) error {
 	if o.beginning, err = io.ReadAll(from); err != nil {
 		return errs.New("store_unavailable", map[string]any{"store": "object"})
 	}
+	head := int64(headBytes)
+	if o.Size == inParts {
+		head = pointerBytes
+	}
 	o.rest = &ranged{ctx: ctx, store: o.a.store(), key: o.at, size: o.size}
-	r, err := seal.DecryptRange(o.key, o.full, o, o.size, 0, headBytes)
+	r, err := seal.DecryptRange(o.key, o.full, o, o.size, 0, head)
 	if err != nil {
 		return areaFault(err)
 	}
@@ -203,8 +226,11 @@ func (o *Opened) first(ctx context.Context) error {
 		return areaFault(err)
 	}
 	o.Head = Head{}
-	if err := json.Unmarshal(line, &o.Head); err != nil || o.Head.V != HeadForm {
+	if err := json.Unmarshal(line, &o.Head); err != nil || o.Head.V != HeadForm || (o.Head.Parts != nil) != (o.Size == inParts) {
 		return errs.New("internal_error")
+	}
+	if o.Head.Parts != nil {
+		o.Size = o.Head.Parts.Size
 	}
 	o.Key = string(o.Head.Key)
 	return nil
@@ -223,6 +249,14 @@ func (o *Opened) Range(from, to int64) (io.Reader, error) {
 	if from == to {
 		return strings.NewReader(""), nil
 	}
+	if o.Head.Parts != nil {
+		r, err := o.across(from, to)
+		if err != nil {
+			return nil, err
+		}
+		o.joined = r
+		return faulty{r}, nil
+	}
 	r, err := seal.DecryptRange(o.key, o.full, o, o.size, from+headBytes, to+headBytes)
 	if err != nil {
 		return nil, areaFault(err)
@@ -233,6 +267,9 @@ func (o *Opened) Range(from, to int64) (io.Reader, error) {
 // Close drops the key and the stream.
 func (o *Opened) Close() error {
 	clear(o.key)
+	if o.joined != nil {
+		o.joined.close()
+	}
 	return o.rest.Close()
 }
 
@@ -291,7 +328,7 @@ func (w *AreaWriter) Put(ctx context.Context, key string, h Head, from io.Reader
 		return "", false, err
 	}
 	h.V, h.Key = HeadForm, []byte(key)
-	line, err := h.line()
+	line, err := h.line(headBytes)
 	if err != nil {
 		return "", false, err
 	}
@@ -299,6 +336,7 @@ func (w *AreaWriter) Put(ctx context.Context, key string, h Head, from io.Reader
 	if err := w.room(ctx, total); err != nil {
 		return "", false, err
 	}
+	before, found := w.composed(ctx, k, name)
 	at, full := w.at(name)
 	b := &body{Reader: from}
 	sealed := seal.Encrypt(k, full, io.MultiReader(bytes.NewReader(line), b))
@@ -315,6 +353,10 @@ func (w *AreaWriter) Put(ctx context.Context, key string, h Head, from io.Reader
 		return "", false, err
 	}
 	w.grew(ctx, total)
+	if found {
+		// The object is there, so a fault here is not the caller's. What is left is found by its age.
+		_ = w.drop(ctx, before.Head.Parts.Upload)
+	}
 	return areaTag(etag), true, nil
 }
 
@@ -329,9 +371,13 @@ func (w *AreaWriter) Delete(ctx context.Context, key string) error {
 	if err != nil {
 		return err
 	}
+	before, found := w.composed(ctx, k, name)
 	at, _ := w.at(name)
 	// Proof: the caller may write the area, and nothing but the caller names its objects.
-	return w.store().Delete(ctx, at)
+	if err := w.store().Delete(ctx, at); err != nil || !found {
+		return err
+	}
+	return w.drop(ctx, before.Head.Parts.Upload)
 }
 
 // sumFor is how long the sum of an area is kept in the cache. It only grows there: what was written over or deleted comes out of it
@@ -349,7 +395,8 @@ func (w *AreaWriter) room(ctx context.Context, more int64) error {
 		}
 	}
 	var sum int64
-	prefix, after := w.sp.id.Key(areaDir), ""
+	// Everything of an area begins so: the objects, the parts and the open uploads.
+	prefix, after := w.sp.id.Key("s3"), ""
 	for {
 		page, err := w.store().List(ctx, prefix, after)
 		if err != nil {

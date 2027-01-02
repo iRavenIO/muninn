@@ -1,4 +1,7 @@
-import { DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import {
+  CompleteMultipartUploadCommand, CreateMultipartUploadCommand, DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command,
+  PutObjectCommand, S3Client, UploadPartCommand,
+} from '@aws-sdk/client-s3'
 import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
 
@@ -13,4 +16,13 @@ await assert.rejects(call(PutObjectCommand, { Key: key, Body: 'x', IfNoneMatch: 
 await assert.rejects(call(GetObjectCommand, { Key: 'js/none' }), { name: 'NoSuchKey' })
 const { Contents } = await call(ListObjectsV2Command, { Prefix: 'js/' })
 assert.deepEqual(Contents.map((o) => o.Key), [key, 'js/stream'])
-for (const Key of [key, 'js/stream']) await call(DeleteObjectCommand, { Key })
+const many = { Key: 'js/many' }
+many.UploadId = (await call(CreateMultipartUploadCommand, many)).UploadId
+const Parts = []
+for (const [i, Body] of ['x'.repeat(5 << 20), 'end'].entries()) {
+  const { ETag } = await call(UploadPartCommand, { ...many, PartNumber: i + 1, Body })
+  Parts.push({ ETag, PartNumber: i + 1 })
+}
+await call(CompleteMultipartUploadCommand, { ...many, MultipartUpload: { Parts } })
+assert.equal(await (await call(GetObjectCommand, { Key: many.Key, Range: 'bytes=-4' })).Body.transformToString(), 'xend')
+for (const Key of [many.Key, key, 'js/stream']) await call(DeleteObjectCommand, { Key })

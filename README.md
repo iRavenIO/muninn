@@ -21,7 +21,7 @@ In use as a part of Odin.
 | Memory | items to remember, recall, change and forget |
 | Templates | what a new space starts with; later versions are brought to the spaces that are there |
 | Rights | who may do what, the access record, a member's request and the user's answer |
-| The S3 door | the object calls of S3 on an area of each space, for tools that speak nothing else; not yet uploads in parts ([what it does](docs/s3.md)) |
+| The S3 door | the object calls of S3 on an area of each space, for tools that speak nothing else ([what it does](docs/s3.md)) |
 | In the background | merging, snapshots, removal of old versions, of the trash and of deleted spaces |
 
 Known limits: every search reads the whole index of the space, so many searches of one very large space at once take much memory. On a machine with 4 processors and 16 GB, with 100,000 items of 1,536 numbers and 32 users searching at once, 25 of 200 searches were refused as busy. The process `data` held up to 1,367 MB, more than the 1,024 MB of `muninn.sql.cache_mb` ([`docs/measurements.md`](docs/measurements.md)).

@@ -44,7 +44,16 @@ func (h *Handlers) Routes(r *authz.Router) {
 	r.Handle("GET "+Root+"{space}", h.signed(h.bucket), read, often)
 	r.Handle("GET "+Root+"{space}/{key...}", h.signed(h.get), read, often)
 	r.Handle("PUT "+Root+"{space}/{key...}", h.signed(h.put), write, often, httpx.Body(mostSent))
+	// Without a key these are about a whole space, and refused. Without a route the router would send them to another address.
+	for _, method := range []string{"PUT ", "POST ", "DELETE "} {
+		r.Handle(method+Root+"{space}", h.signed(whole), write, often)
+	}
+	r.Handle("POST "+Root+"{space}/{key...}", h.signed(h.post), write, often, httpx.Body(mostNamed))
 	r.Handle("DELETE "+Root+"{space}/{key...}", h.signed(h.remove), write, often)
+}
+
+func whole(http.ResponseWriter, *http.Request, *sign.Signed) error {
+	return notSupported("This call on a whole space is not supported.")
 }
 
 type signedKey struct{}
@@ -59,7 +68,7 @@ func (h *Handlers) Front(next http.Handler) http.Handler {
 			return
 		}
 		switch r.Method {
-		case http.MethodGet, http.MethodHead, http.MethodPut, http.MethodDelete:
+		case http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPost, http.MethodDelete:
 		default:
 			write(w, r, notSupported("This call is not supported."))
 			return
@@ -155,6 +164,16 @@ func told(err error) (*fault, bool) {
 		err = refuse(http.StatusBadRequest, "KeyTooLongError", "The key has too many parts to be stored.")
 	case errors.Is(err, space.ErrHead):
 		err = refuse(http.StatusBadRequest, "MetadataTooLarge", "The metadata of the object is too large.")
+	case errors.Is(err, space.ErrNoUpload):
+		err = refuse(http.StatusNotFound, "NoSuchUpload", "There is no open upload with this id for this key.")
+	case errors.Is(err, space.ErrPart):
+		err = refuse(http.StatusBadRequest, "InvalidPart", "A part is not there, has another ETag, or has a number that is not from 1 to 10,000.")
+	case errors.Is(err, space.ErrPartOrder):
+		err = refuse(http.StatusBadRequest, "InvalidPartOrder", "The parts must be in the order of their numbers.")
+	case errors.Is(err, space.ErrPartSmall):
+		err = refuse(http.StatusBadRequest, "EntityTooSmall", "Every part but the last has at least 5 MiB.")
+	case errors.Is(err, space.ErrPartSum):
+		err = refuse(http.StatusBadRequest, "InvalidRequest", "The parts have another size together than x-amz-mp-object-size says.")
 	case errors.Is(err, space.ErrCondition):
 		err = notSupported("The object store of the installation has no conditional writes.")
 	}

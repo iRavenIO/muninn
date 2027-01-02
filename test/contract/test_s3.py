@@ -5,7 +5,6 @@ It needs ENDPOINT and the variables of AWS for a session."""
 import os
 from uuid import uuid4
 
-import pytest
 from skein.testing import store_contract
 from skein_stores_s3 import S3Store
 
@@ -25,8 +24,6 @@ def root():
 
 
 TestStore = store_contract(root)
-# Uploads in parts are not there yet.
-TestStore.test_a_large_file = pytest.mark.skip("uploads in parts")(TestStore.test_a_large_file)
 
 
 def test_a_file_goes_up_and_comes_back(tmp_path):

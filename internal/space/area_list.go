@@ -5,7 +5,6 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/iRavenIO/odin/pkg/blob"
 	"github.com/iRavenIO/odin/pkg/errs"
@@ -95,7 +94,7 @@ func (a *Area) List(ctx context.Context, prefix string, folders bool, after stri
 func (w *walk) list(ctx context.Context, above, in string, most int) ([]entry, error) {
 	var out []entry
 	for {
-		level, err := w.level(ctx, above, in, most)
+		level, next, err := w.level(ctx, above, in, most)
 		if err != nil {
 			return nil, err
 		}
@@ -113,20 +112,17 @@ func (w *walk) list(ctx context.Context, above, in string, most int) ([]entry, e
 				return out[:most], nil
 			}
 		}
-		if len(level) < most {
+		if next == "" {
 			return out, nil
 		}
-		// A folder of these had nothing after w.after, so there may be more entries behind them.
-		last := level[len(level)-1]
-		if w.after = last.Key; last.folder {
-			w.after += behind
-		}
+		// Some of these had nothing to give, so there may be more entries behind them.
+		w.after = next
 	}
 }
 
-// level gives the least most entries of one folder. The store knows another order, so it reads the whole folder each time.
-func (w *walk) level(ctx context.Context, above, in string, most int) ([]entry, error) {
-	var out, unread []entry
+// level gives the least most entries of one folder, and behind what the next ones are, or nothing if there are none. The store knows another order, so it reads the whole folder each time.
+func (w *walk) level(ctx context.Context, above, in string, most int) (out []entry, next string, err error) {
+	var unread []entry
 	add := func(e entry) {
 		if !strings.HasPrefix(e.Key, w.prefix) || e.done(w.after) {
 			return
@@ -141,7 +137,7 @@ func (w *walk) level(ctx context.Context, above, in string, most int) ([]entry, 
 	at, _ := w.a.at("")
 	for o, err := range w.a.store().Folder(ctx, at+in) {
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		name := strings.TrimPrefix(o.Key, at)
 		e := entry{name: name, folder: strings.HasSuffix(name, "/")}
@@ -159,7 +155,7 @@ func (w *walk) level(ctx context.Context, above, in string, most int) ([]entry, 
 		if strings.HasPrefix(last, hashedMarker) {
 			if unread = append(unread, e); len(unread) == learnUp {
 				if err := w.learn(ctx, above, unread, add); err != nil {
-					return nil, err
+					return nil, "", err
 				}
 				unread = unread[:0]
 			}
@@ -175,35 +171,59 @@ func (w *walk) level(ctx context.Context, above, in string, most int) ([]entry, 
 		add(e)
 	}
 	if err := w.learn(ctx, above, unread, add); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	slices.SortFunc(out, byKey)
-	return out[:min(most, len(out))], nil
+	if len(out) >= most {
+		out = out[:most]
+		if next = out[most-1].Key; out[most-1].folder {
+			next += behind
+		}
+	}
+	// The store does not know the size of what came in parts. It is read for these alone, and not for the whole folder.
+	gone := make([]bool, len(out))
+	err = atOnce(len(out), func(i int) error {
+		if out[i].folder || out[i].Size != inParts {
+			return nil
+		}
+		o, err := w.a.open(ctx, w.key, out[i].name)
+		if errs.Is(err, "not_found") {
+			gone[i] = true
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		out[i].AreaObject = o.AreaObject
+		return o.rest.Close()
+	})
+	left := out[:0]
+	for i, e := range out {
+		if !gone[i] {
+			left = append(left, e)
+		}
+	}
+	return left, next, err
 }
 
 func byKey(x, y entry) int { return cmp.Compare(x.Key, y.Key) }
 
 // learn reads the keys of entries whose names say nothing.
 func (w *walk) learn(ctx context.Context, above string, es []entry, add func(entry)) error {
-	faults := make([]error, len(es))
-	var work sync.WaitGroup
-	slot := make(chan struct{}, headsAtOnce)
-	for i := range es {
-		slot <- struct{}{}
-		work.Go(func() {
-			defer func() { <-slot }()
-			faults[i] = w.read(ctx, above, &es[i])
-		})
+	gone := make([]bool, len(es))
+	if err := atOnce(len(es), func(i int) error {
+		err := w.read(ctx, above, &es[i])
+		if errs.Is(err, "not_found") {
+			gone[i], err = true, nil // it was deleted meanwhile
+		}
+		return err
+	}); err != nil {
+		return err
 	}
-	work.Wait()
 	for i, e := range es {
-		if errs.Is(faults[i], "not_found") {
-			continue // it was deleted meanwhile
+		if !gone[i] {
+			add(e)
 		}
-		if faults[i] != nil {
-			return faults[i]
-		}
-		add(e)
 	}
 	return nil
 }
@@ -228,6 +248,9 @@ func (w *walk) read(ctx context.Context, above string, e *entry) error {
 		return err
 	}
 	defer func() { _ = o.rest.Close() }()
+	if !e.folder {
+		e.Size = o.Size
+	}
 	e.Head = o.Head
 	if e.Key = o.Key; e.folder {
 		part, _, _ := strings.Cut(strings.TrimPrefix(o.Key, above), "/")

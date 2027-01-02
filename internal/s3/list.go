@@ -38,7 +38,7 @@ type listedFolder struct{ Prefix string }
 
 func (h *Handlers) list(w http.ResponseWriter, r *http.Request, q url.Values) error {
 	out := listed{Name: r.PathValue("space"), Prefix: q.Get("prefix"), Delimiter: q.Get("delimiter"), StartAfter: q.Get("start-after"),
-		EncodingType: q.Get("encoding-type"), ContinuationToken: q.Get("continuation-token"), MaxKeys: mostKeys}
+		EncodingType: q.Get("encoding-type"), ContinuationToken: q.Get("continuation-token")}
 	for _, name := range []string{"prefix", "start-after"} {
 		if !utf8.ValidString(q.Get(name)) {
 			return invalid(name)
@@ -50,12 +50,9 @@ func (h *Handlers) list(w http.ResponseWriter, r *http.Request, q url.Values) er
 	if out.EncodingType != "" && out.EncodingType != "url" {
 		return invalid("encoding-type")
 	}
-	if text := q.Get("max-keys"); text != "" {
-		n, err := strconv.Atoi(text)
-		if err != nil || n < 0 {
-			return invalid("max-keys")
-		}
-		out.MaxKeys = min(n, mostKeys)
+	var err error
+	if out.MaxKeys, err = most(q, "max-keys"); err != nil {
+		return err
 	}
 	after := out.StartAfter
 	if out.ContinuationToken != "" {
@@ -73,14 +70,9 @@ func (h *Handlers) list(w http.ResponseWriter, r *http.Request, q url.Values) er
 	if err != nil {
 		return err
 	}
-	show := func(s string) string { return s }
-	if out.EncodingType != "" {
-		show = func(s string) string {
-			return strings.NewReplacer("+", "%20", "%2F", "/").Replace(url.QueryEscape(s))
-		}
-	}
+	show := shown(out.EncodingType)
 	for _, o := range page.Objects {
-		out.Contents = append(out.Contents, listedObject{Key: show(o.Key), LastModified: o.Modified.UTC().Format("2006-01-02T15:04:05.000Z"),
+		out.Contents = append(out.Contents, listedObject{Key: show(o.Key), LastModified: o.Modified.UTC().Format(timeForm),
 			ETag: `"` + o.ETag + `"`, Size: o.Size, StorageClass: "STANDARD"})
 	}
 	for _, f := range page.Folders {
@@ -93,4 +85,25 @@ func (h *Handlers) list(w http.ResponseWriter, r *http.Request, q url.Values) er
 	out.Prefix, out.Delimiter, out.StartAfter = show(out.Prefix), show(out.Delimiter), show(out.StartAfter)
 	answer(w, r, http.StatusOK, out)
 	return nil
+}
+
+// most reads how many entries a page may have.
+func most(q url.Values, name string) (int, error) {
+	text := q.Get(name)
+	if text == "" {
+		return mostKeys, nil
+	}
+	n, err := strconv.Atoi(text)
+	if err != nil || n < 0 {
+		return 0, invalid(name)
+	}
+	return min(n, mostKeys), nil
+}
+
+// shown gives what writes a key into a list. XML cannot hold every key, so a client can ask for them in the form of an address.
+func shown(encoding string) func(string) string {
+	if encoding == "" {
+		return func(s string) string { return s }
+	}
+	return func(s string) string { return strings.NewReplacer("+", "%20", "%2F", "/").Replace(url.QueryEscape(s)) }
 }

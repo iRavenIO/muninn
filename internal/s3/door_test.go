@@ -435,12 +435,16 @@ func TestDoor_WhatItDoesNotDo(t *testing.T) {
 		require.Equal(t, status, a.status, a.body)
 		require.Equal(t, code, a.code(t))
 	}
-	no(501, "NotImplemented", w.do("POST", "me/a", "uploads=", ""))
-	no(501, "NotImplemented", w.do("PUT", "me/a", "partNumber=1&uploadId=x", ""))
+	no(501, "NotImplemented", w.do("POST", "me", "delete=", ""))
+	no(501, "NotImplemented", w.do("POST", "me/a", "restore=", ""))
+	no(404, "NoSuchUpload", w.do("PUT", "me/a", "partNumber=1&uploadId=x", ""))
+	no(501, "NotImplemented", w.do("GET", "me", "uploads=&delimiter=%2F", ""))
 	no(501, "NotImplemented", w.do("PUT", "me/a", "", "", "X-Amz-Copy-Source", "me/b"))
 	no(501, "NotImplemented", w.do("PUT", "me/a", "", "", "X-Amz-Acl", "public-read"))
 	no(501, "NotImplemented", w.do("PUT", "me/a", "", "", "If-Match", "x"))
 	no(501, "NotImplemented", w.do("PUT", "me/", "", ""))
+	no(501, "NotImplemented", w.do("PUT", "me", "lifecycle=", ""))
+	no(501, "NotImplemented", w.do("DELETE", "me", "", ""))
 	no(501, "NotImplemented", w.do("GET", "me", "", ""))
 	no(501, "NotImplemented", w.do("GET", "me", "list-type=2&delimiter=x", ""))
 	no(501, "NotImplemented", w.do("GET", "me/a", "versionId=1", ""))
@@ -469,4 +473,73 @@ func TestDoor_AStalledPut(t *testing.T) {
 	}
 	require.Less(t, time.Since(began), 10*time.Second)
 	require.Equal(t, 404, w.do("GET", "me/a", "", "").status)
+}
+
+func TestDoor_Parts(t *testing.T) {
+	w := newWorld(t)
+	begin := func(key string) string {
+		t.Helper()
+		a := w.do("POST", "me/"+key, "uploads=", "", "Content-Type", "text/plain", "X-Amz-Meta-From", "parts", "X-Amz-Checksum-Algorithm", "CRC32")
+		require.Equal(t, 200, a.status, a.body)
+		var is struct{ Bucket, Key, UploadId string }
+		require.NoError(t, xml.Unmarshal([]byte(a.body), &is))
+		require.Equal(t, key, is.Key)
+		return is.UploadId
+	}
+	part := func(key, id string, n int, body string, headers ...string) answer {
+		t.Helper()
+		return w.do("PUT", "me/"+key, "partNumber="+strconv.Itoa(n)+"&uploadId="+id, body, headers...)
+	}
+	named := func(tags ...string) string {
+		out := `<CompleteMultipartUpload xmlns="http://s3.amazonaws.com/doc/2006-03-01/">`
+		for i, tag := range tags {
+			out += "<Part><ETag>" + strings.ReplaceAll(tag, `"`, "&quot;") + "</ETag><PartNumber>" + strconv.Itoa(i+1) + "</PartNumber></Part>"
+		}
+		return out + "</CompleteMultipartUpload>"
+	}
+	id := begin("big")
+	one := strings.Repeat("0123456789abcdef", 5<<16)
+	first := part("big", id, 1, one)
+	require.Equal(t, 200, first.status, first.body)
+	require.Equal(t, 400, part("big", id, 2, "wrong", "X-Amz-Checksum-Crc32", "DUoRhQ==").status)
+	second := part("big", id, 2, "hello world", "X-Amz-Checksum-Crc32", "DUoRhQ==")
+	require.Equal(t, 200, second.status)
+	require.Equal(t, "DUoRhQ==", second.header.Get("X-Amz-Checksum-Crc32"))
+	require.Equal(t, 404, w.do("GET", "me/big", "", "").status)
+
+	a := w.do("GET", "me/big", "uploadId="+id+"&max-parts=1", "")
+	require.Contains(t, a.body, "<IsTruncated>true</IsTruncated><Part><PartNumber>1</PartNumber>")
+	a = w.do("GET", "me/big", "uploadId="+id+"&part-number-marker=1", "")
+	require.Contains(t, a.body, "<IsTruncated>false</IsTruncated><Part><PartNumber>2</PartNumber>")
+	other := begin("another")
+	a = w.do("GET", "me", "uploads=&max-uploads=1", "")
+	require.Contains(t, a.body, "<NextKeyMarker>another</NextKeyMarker><NextUploadIdMarker>"+other+"<")
+	a = w.do("GET", "me", "uploads=&key-marker=another", "")
+	require.Contains(t, a.body, id)
+	require.NotContains(t, a.body, other)
+
+	tags := named(first.header.Get("ETag"), second.header.Get("ETag"))
+	refused := func(status int, code, body string, headers ...string) {
+		t.Helper()
+		a := w.do("POST", "me/big", "uploadId="+id, body, headers...)
+		require.Equal(t, status, a.status, a.body)
+		require.Equal(t, code, a.code(t))
+	}
+	refused(400, "InvalidPart", named("x"))
+	refused(400, "MalformedXML", "x")
+	refused(400, "InvalidRequest", tags, "X-Amz-Mp-Object-Size", "1")
+	refused(501, "NotImplemented", tags, "X-Amz-Checksum-Crc32", "DUoRhQ==")
+	a = w.do("POST", "me/big", "uploadId="+id, tags, "If-None-Match", "*", "X-Amz-Mp-Object-Size", strconv.Itoa(len(one)+11))
+	require.Equal(t, 200, a.status, a.body)
+	got := w.do("GET", "me/big", "", "", "Range", "bytes=5242876-5242884")
+	require.Equal(t, 206, got.status)
+	require.Equal(t, "cdefhello", got.body)
+	require.Equal(t, "parts", got.header.Get("X-Amz-Meta-From"))
+	require.Contains(t, a.body, strings.Trim(got.header.Get("ETag"), `"`))
+	require.Contains(t, w.do("GET", "me", "list-type=2", "").body, "<Size>5242891</Size>")
+
+	require.Equal(t, 204, w.do("DELETE", "me/another", "uploadId="+other, "").status)
+	a = w.do("DELETE", "me/another", "uploadId="+other, "")
+	require.Equal(t, 404, a.status)
+	require.Equal(t, "NoSuchUpload", a.code(t))
 }

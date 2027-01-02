@@ -118,15 +118,15 @@ func (h *Handlers) put(w http.ResponseWriter, r *http.Request, s *sign.Signed) e
 	if key == "" {
 		return notSupported("A space is not made here.")
 	}
+	if r.URL.Query().Has("uploadId") {
+		return h.putPart(w, r, s)
+	}
 	if _, err := asks(r); err != nil {
 		return err
 	}
-	absent := false
-	switch none := r.Header.Values("If-None-Match"); {
-	case r.Header.Get("If-Match") != "" || len(none) > 0 && (len(none) > 1 || none[0] != "*"):
-		return notSupported("The only condition of a put is If-None-Match: *.")
-	case len(none) == 1:
-		absent = true
+	absent, err := ifAbsent(r)
+	if err != nil {
+		return err
 	}
 	head, err := headOf(r.Header)
 	if err != nil {
@@ -157,6 +157,15 @@ func (h *Handlers) put(w http.ResponseWriter, r *http.Request, s *sign.Signed) e
 	w.Header().Set("ETag", `"`+tag+`"`)
 	w.WriteHeader(http.StatusOK)
 	return nil
+}
+
+// ifAbsent reads the condition of a put.
+func ifAbsent(r *http.Request) (bool, error) {
+	none := r.Header.Values("If-None-Match")
+	if r.Header.Get("If-Match") != "" || len(none) > 1 || len(none) == 1 && none[0] != "*" {
+		return false, notSupported("The only condition of a put is If-None-Match: *.")
+	}
+	return len(none) == 1, nil
 }
 
 func headOf(from http.Header) (space.Head, error) {
@@ -195,6 +204,9 @@ func (h *Handlers) remove(w http.ResponseWriter, r *http.Request, _ *sign.Signed
 	if key == "" {
 		return notSupported("A space is not deleted here.")
 	}
+	if r.URL.Query().Has("uploadId") {
+		return h.abort(w, r)
+	}
 	if _, err := asks(r); err != nil {
 		return err
 	}
@@ -216,6 +228,9 @@ func (h *Handlers) get(w http.ResponseWriter, r *http.Request, s *sign.Signed) e
 	key := r.PathValue("key")
 	if key == "" {
 		return h.bucket(w, r, s)
+	}
+	if r.Method == http.MethodGet && r.URL.Query().Has("uploadId") {
+		return h.parts(w, r)
 	}
 	if _, err := asks(r); err != nil {
 		return err
@@ -329,6 +344,9 @@ func span(text string, size int64) (a, b int64, part, past bool) {
 
 // bucket answers what is about a whole space: whether it is there, and the list of its objects.
 func (h *Handlers) bucket(w http.ResponseWriter, r *http.Request, _ *sign.Signed) error {
+	if r.Method == http.MethodGet && r.URL.Query().Has("uploads") {
+		return h.uploads(w, r)
+	}
 	q, err := asks(r, "list-type", "prefix", "delimiter", "max-keys", "continuation-token", "start-after", "encoding-type", "fetch-owner")
 	if err != nil {
 		return err

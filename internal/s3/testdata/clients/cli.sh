@@ -11,9 +11,7 @@ s3 s3 sync --only-show-errors tree s3://me/cli-tree
 test "$(s3 s3 ls --recursive s3://me/cli-tree/ | wc -l | tr -d ' ')" = 2
 s3 s3 sync --only-show-errors s3://me/cli-tree copy
 diff -r tree copy
-export AWS_CONFIG_FILE="$PWD/config"
-aws configure set s3.multipart_threshold 5GB
-head -c 20000000 /dev/urandom >large
+head -c 200000000 /dev/urandom >large
 s3 s3 cp --only-show-errors large s3://me/cli-tree/large
 s3 s3 cp --only-show-errors s3://me/cli-tree/large back-large
 cmp large back-large

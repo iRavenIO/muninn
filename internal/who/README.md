@@ -32,6 +32,7 @@ w, err := a.Write()
 - A route never opens a space itself; a test fails if it does.
 - What the caller may not see and what is not there get one answer, and nothing more is logged.
 - A member never writes a user's space, and gets no content before the record is stored.
+- A run reaches the space of its own user, with the scope `muninn.user`, and no other. Only the S3 door lets a run in.
 - An opening with `Query: "collection"` gives a member the descriptions of the collections, or, when it names one of these files, the folder of that collection and nothing else.
 - A consent is kept in rqlite only. What cannot be known is a no.
 - Only the user's own first use makes their space. One that was begun and not finished looks to all others as if it were not there; the owner's next use finishes it, from the default template of that moment.

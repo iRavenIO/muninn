@@ -1,0 +1,11 @@
+GET /muninn/s3/me?list-type=2&prefix=a%20folder%2F&delimiter=%2F&start-after=a%20folder%2Fb%20c&encoding-type=url HTTP/1.1
+Host: 127.0.0.1:19555
+Accept-Encoding: identity
+User-Agent: Boto3/1.45.11 md/Botocore#1.45.11 ua/2.1 os/macos#27.2.0 md/arch#arm64 lang/python#3.13.18 md/pyimpl#CPython m/b,N,Z,E,e cfg/retry-mode#standard Botocore/1.45.11
+X-Amz-Date: 20270102T043117Z
+X-Amz-Security-Token: token-of-a-test
+X-Amz-Content-SHA256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+Authorization: AWS4-HMAC-SHA256 Credential=odin/20270102/odin/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date;x-amz-security-token, Signature=2b08a1b6b32e541511f1ebfc7f395653dd5da0182acf1bcd79fb2e42406762d3
+amz-sdk-invocation-id: 53d965d3-b3b5-4d4e-b6be-9a2f31134b0c
+amz-sdk-request: attempt=1; max=3
+

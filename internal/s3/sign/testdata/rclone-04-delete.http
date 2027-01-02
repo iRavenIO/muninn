@@ -1,0 +1,11 @@
+DELETE /muninn/s3/me/rc/f.txt?x-id=DeleteObject HTTP/1.1
+Host: 127.0.0.1:19555
+User-Agent: rclone/v1.75.1
+Accept-Encoding: identity
+Amz-Sdk-Invocation-Id: c3c2b894-fd61-41e6-bb09-a66089d89d37
+Amz-Sdk-Request: attempt=1; max=1
+Authorization: AWS4-HMAC-SHA256 Credential=odin/20270102/odin/s3/aws4_request, SignedHeaders=accept-encoding;amz-sdk-invocation-id;amz-sdk-request;host;x-amz-content-sha256;x-amz-date;x-amz-security-token, Signature=1740fa14b3676cf859dc85252fe483851e6f7876a30263aa513723877f9c4066
+X-Amz-Content-Sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+X-Amz-Date: 20270102T043147Z
+X-Amz-Security-Token: token-of-a-test
+

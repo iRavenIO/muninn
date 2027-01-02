@@ -23,7 +23,7 @@ Starts a service of Muninn and joins the other parts to real stores.
 
 ## Depends on
 
-`internal/domain`, `seal`, `space`, `template`, `who`, `rqstore`, `store`, `data`, `index`, `vec`, the root package and `odin/pkg`.
+`internal/domain`, `seal`, `space`, `template`, `who`, `rqstore`, `store`, `data`, `index`, `s3`, `vec`, the root package and `odin/pkg`.
 
 ## Rules
 

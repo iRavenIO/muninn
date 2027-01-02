@@ -1,0 +1,9 @@
+GET /muninn/s3/me?list-type=2&prefix=cli&encoding-type=url HTTP/1.1
+Host: 127.0.0.1:19555
+Accept-Encoding: identity
+User-Agent: aws-cli/2.7.18 Python/3.9.11 Darwin/27.2.0 exe/x86_64 prompt/off command/s3api.list-objects-v2
+X-Amz-Date: 20270102T043146Z
+X-Amz-Security-Token: token-of-a-test
+X-Amz-Content-SHA256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+Authorization: AWS4-HMAC-SHA256 Credential=odin/20270102/odin/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date;x-amz-security-token, Signature=214ffcfffef595636eec23900599acb1fcabaaffe39139a8b27274b6030ab2b0
+

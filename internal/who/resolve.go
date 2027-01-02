@@ -160,6 +160,11 @@ func notVisible() error { return errs.New("space_not_found") }
 func (g *Gate) Resolve(ctx context.Context, c credential.Caller, ref string, needContent bool) (Access, error) {
 	switch c.Kind {
 	case credential.User, credential.Key:
+	case credential.Run:
+		// A run reaches the space of its own user and no other.
+		if c.User == "" || ref != "me" && ref != c.User {
+			return Access{}, notVisible()
+		}
 	case credential.Anonymous, "":
 		return Access{}, errs.New("missing_credentials")
 	default:
@@ -199,11 +204,11 @@ func firstParty(c credential.Caller) bool { return c.Kind == credential.User && 
 
 func (g *Gate) userSpace(ctx context.Context, c credential.Caller, owner string, needContent bool) (Access, error) {
 	d := &decision{g: g, owner: owner, kind: "user"}
-	own := c.User == owner && (c.Kind == credential.User || c.Kind == credential.Key)
+	own := c.User == owner && (c.Kind == credential.User || c.Kind == credential.Key || c.Kind == credential.Run)
 	switch {
 	case own:
 		if !firstParty(c) {
-			// An application, the user's own key, or a key that acts for the user.
+			// An application, the user's own key, a key that acts for the user, or a run.
 			if !slices.Contains(c.Scopes, scopeUser) {
 				return Access{}, notVisible()
 			}
@@ -726,6 +731,17 @@ func (a Access) Write() (*Writer, error) {
 	}
 	return &Writer{Reader{d: a.d, vectors: true}}, nil
 }
+
+// Area is the plain objects of the space, for the S3 door. An opening of one file, or of the search, has none.
+func (r *Reader) Area() (*space.Area, error) {
+	if r.named || r.vectors || r.search {
+		return nil, forbidden()
+	}
+	return r.d.space.Area(), nil
+}
+
+// Area is the plain objects of the space, which the writer may change.
+func (w *Writer) Area() *space.AreaWriter { return w.d.space.AreaWriter() }
 
 // Author is who the commits of the writer are from.
 func (w *Writer) Author() string { return w.d.author }

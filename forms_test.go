@@ -26,6 +26,7 @@ func TestFormsFile_MatchesCode(t *testing.T) {
 		"object.muninn.access_record": {Number: who.RecordForm},
 		"object.muninn.collection":    {Number: vec.Form},
 		"object.muninn.search_index":  {Number: search.Form},
+		"object.muninn.area_head":     {Number: space.HeadForm},
 	})
 }
 

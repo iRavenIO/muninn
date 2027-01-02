@@ -60,6 +60,9 @@ type Spaces struct {
 	Conditional func() bool
 	Lock        Lock
 	Limits      func(shared bool) Limits
+	// Areas and AreaBytes are for the S3 door alone. AreaBytes is muninn.s3.max_mb in bytes.
+	Areas     AreaStore
+	AreaBytes func() int64
 	// CacheBytes is muninn.state.cache_mb in bytes, Hold muninn.keys.hold_seconds.
 	CacheBytes func() int64
 	Hold       func() time.Duration

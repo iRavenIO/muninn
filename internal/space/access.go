@@ -73,8 +73,10 @@ func (sp *Space) OpenObject(ctx context.Context, name string) (io.ReadCloser, er
 
 // ranged reads one object at any place. It keeps one stream open as long as the reads go on one after the other.
 type ranged struct {
-	ctx        context.Context
-	store      Store
+	ctx   context.Context
+	store interface {
+		GetRange(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error)
+	}
 	key        string
 	size, next int64
 	from       io.ReadCloser

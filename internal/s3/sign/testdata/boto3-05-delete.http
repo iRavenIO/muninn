@@ -1,0 +1,12 @@
+DELETE /muninn/s3/me/x HTTP/1.1
+Host: 127.0.0.1:19555
+Accept-Encoding: identity
+User-Agent: Boto3/1.45.11 md/Botocore#1.45.11 ua/2.1 os/macos#27.2.0 md/arch#arm64 lang/python#3.13.18 md/pyimpl#CPython m/b,N,Z,E,e cfg/retry-mode#standard Botocore/1.45.11
+X-Amz-Date: 20270102T043117Z
+X-Amz-Security-Token: token-of-a-test
+X-Amz-Content-SHA256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+Authorization: AWS4-HMAC-SHA256 Credential=odin/20270102/odin/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date;x-amz-security-token, Signature=ff4cd2709adec44927a0a494a859ead8b3076ca5ceb7945286b628c006988a43
+amz-sdk-invocation-id: da4f5e9f-ee52-4125-be2f-cc229bd7c9b2
+amz-sdk-request: attempt=1; max=3
+Content-Length: 0
+

@@ -1,0 +1,18 @@
+PUT /muninn/s3/me/a%20folder/%C3%BCn%C3%AF%2B%3D%26.txt HTTP/1.1
+Host: 127.0.0.1:19555
+Accept-Encoding: identity
+Content-Type: text/plain
+x-amz-meta-one: two  words
+User-Agent: Boto3/1.45.11 md/Botocore#1.45.11 ua/2.1 os/macos#27.2.0 md/arch#arm64 lang/python#3.13.18 md/pyimpl#CPython m/b,U,N,Z,E,e cfg/retry-mode#standard Botocore/1.45.11
+Expect: 100-continue
+x-amz-checksum-crc32: DUoRhQ==
+x-amz-sdk-checksum-algorithm: CRC32
+X-Amz-Date: 20270102T043117Z
+X-Amz-Security-Token: token-of-a-test
+X-Amz-Content-SHA256: b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9
+Authorization: AWS4-HMAC-SHA256 Credential=odin/20270102/odin/s3/aws4_request, SignedHeaders=content-type;host;x-amz-checksum-crc32;x-amz-content-sha256;x-amz-date;x-amz-meta-one;x-amz-sdk-checksum-algorithm;x-amz-security-token, Signature=be3ab26d38f6d97a6050f6db3e4894238a76892fbab1f3841310d85cba92fde5
+amz-sdk-invocation-id: e9436854-76e8-4f98-9403-be960191d11b
+amz-sdk-request: attempt=1; max=3
+Content-Length: 11
+
+hello world

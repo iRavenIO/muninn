@@ -92,7 +92,7 @@ func TestInstallation_ScriptsStayInTheirPart(t *testing.T) {
 			}
 		}
 	})
-	require.Equal(t, 3, seen)
+	require.Equal(t, 5, seen)
 }
 
 func TestInstallation_WithoutHuginnNoTextGoesOut(t *testing.T) {

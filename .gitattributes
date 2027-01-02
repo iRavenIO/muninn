@@ -1,0 +1,2 @@
+# Recorded requests: the ends of their lines belong to them.
+internal/s3/sign/testdata/*.http -text

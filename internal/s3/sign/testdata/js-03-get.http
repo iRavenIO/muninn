@@ -1,0 +1,13 @@
+GET /muninn/s3/me/stream?x-id=GetObject HTTP/1.1
+x-amz-checksum-mode: ENABLED
+x-amz-user-agent: aws-sdk-js/3.1199.0
+user-agent: aws-sdk-js/3.1199.0 ua/2.1 os/darwin#27.2.0 lang/js md/nodejs#26.9.0 api/s3#3.1199.0 m/N,Z,b,E,e
+host: 127.0.0.1:19555
+amz-sdk-invocation-id: 9cb5ef14-ee5a-4d85-b940-1e8cbaceecf9
+amz-sdk-request: attempt=1; max=3
+x-amz-date: 20270102T043119Z
+x-amz-security-token: token-of-a-test
+x-amz-content-sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+authorization: AWS4-HMAC-SHA256 Credential=odin/20270102/odin/s3/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;host;x-amz-checksum-mode;x-amz-content-sha256;x-amz-date;x-amz-security-token;x-amz-user-agent, Signature=fe98b2dca7b2960873827eed0bdd19085a55702d60df46f824c2ec45b90fbe02
+Connection: keep-alive
+

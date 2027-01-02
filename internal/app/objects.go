@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"io"
+	"iter"
 	"sync"
 
 	"github.com/iRavenIO/odin/pkg/blob"
@@ -105,4 +106,36 @@ func (o *objects) List(ctx context.Context, prefix, after string) ([]blob.Object
 		return nil, err
 	}
 	return s.List(ctx, prefix, after)
+}
+
+func (o *objects) PutTold(ctx context.Context, key string, r io.Reader, size int64) (string, error) {
+	s, err := o.open(ctx)
+	if err != nil {
+		return "", err
+	}
+	return s.PutTold(ctx, key, r, size)
+}
+
+func (o *objects) PutIfAbsentTold(ctx context.Context, key string, r io.Reader, size int64) (string, bool, error) {
+	s, err := o.open(ctx)
+	if err != nil {
+		return "", false, err
+	}
+	return s.PutIfAbsentTold(ctx, key, r, size)
+}
+
+func (o *objects) Stat(ctx context.Context, key string) (blob.Object, error) {
+	s, err := o.open(ctx)
+	if err != nil {
+		return blob.Object{}, err
+	}
+	return s.Stat(ctx, key)
+}
+
+func (o *objects) Folder(ctx context.Context, prefix string) iter.Seq2[blob.Object, error] {
+	s, err := o.open(ctx)
+	if err != nil {
+		return func(yield func(blob.Object, error) bool) { yield(blob.Object{}, err) }
+	}
+	return s.Folder(ctx, prefix)
 }

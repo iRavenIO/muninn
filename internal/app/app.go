@@ -22,6 +22,7 @@ import (
 	"github.com/iRavenIO/muninn/internal/data"
 	_ "github.com/iRavenIO/muninn/internal/domain"
 	"github.com/iRavenIO/muninn/internal/rqstore"
+	"github.com/iRavenIO/muninn/internal/s3"
 	"github.com/iRavenIO/muninn/internal/seal"
 	"github.com/iRavenIO/muninn/internal/space"
 	"github.com/iRavenIO/muninn/internal/store"
@@ -56,7 +57,7 @@ const (
 )
 
 // Services are the run modes of the program.
-var Services = []string{"store", "data", "index"}
+var Services = []string{"store", "data", "index", "s3"}
 
 // ErrRefused says that the installed release does not let this one start.
 var ErrRefused = errors.New("the installed release refuses this one")
@@ -151,6 +152,7 @@ type program struct {
 	requests *once.Keeper
 	spaces   *space.Spaces
 	gates    *who.Gate
+	door     *s3.Handlers // of the service `s3`
 	// catchUp is the service index's pass over the spaces that are behind their template.
 	catchUp func(context.Context) error
 	life    context.Context // of the work that goes on without a request
@@ -306,6 +308,11 @@ func (p *program) router() *authz.Router {
 			tableMaker(gate).Room = handlers.Tables
 		}
 		handlers.Routes(rt)
+	case "s3":
+		gate, keys := p.gate(verifier)
+		p.keys, p.spaces, p.gates = keys, gate.Spaces, gate
+		p.door = &s3.Handlers{Gate: gate, Clock: clock.System{}}
+		p.door.Routes(rt)
 	case "index":
 		gate, keys := p.gate(verifier)
 		if p.limit != 0 {
@@ -429,7 +436,11 @@ func (p *program) serve(ctx context.Context) error {
 		})
 		return nil
 	}
-	if err := listen(p.httpAddr, metrics.Count(rt.Public())); err != nil {
+	public := rt.Public()
+	if p.door != nil {
+		public = p.door.Front(public)
+	}
+	if err := listen(p.httpAddr, metrics.Count(public)); err != nil {
 		return err
 	}
 	if err := listen(p.internalAddr, health(internal, func() bool { return ready.Load() && !stopping.Load() })); err != nil {

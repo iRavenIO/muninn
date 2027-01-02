@@ -1,0 +1,14 @@
+PUT /muninn/s3/me/cli%20dir/f.txt HTTP/1.1
+Host: 127.0.0.1:19555
+Accept-Encoding: identity
+Content-Type: text/plain
+User-Agent: aws-cli/2.7.18 Python/3.9.11 Darwin/27.2.0 exe/x86_64 prompt/off command/s3.cp
+Content-MD5: Afgmnj/RB27EUTfy4V1yKg==
+Expect: 100-continue
+X-Amz-Date: 20270102T043145Z
+X-Amz-Security-Token: token-of-a-test
+X-Amz-Content-SHA256: 051762f4f847551fdf2fc34a5e73e5df8f37128ec1447d5f2fef9c5c87ac448e
+Authorization: AWS4-HMAC-SHA256 Credential=odin/20270102/odin/s3/aws4_request, SignedHeaders=content-md5;content-type;host;x-amz-content-sha256;x-amz-date;x-amz-security-token, Signature=c7f1b7653bcc2488793fa958f5286d0898afb1a344b8880fc16682039166c512
+Content-Length: 9
+
+hello aws

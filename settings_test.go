@@ -16,6 +16,7 @@ func TestSettings_MatchSpec(t *testing.T) {
 	}
 	add("muninn.space.max_mb", "number", 1024, n(1), n(1048576))
 	add("muninn.shared.max_mb", "number", 10240, n(1), n(1048576))
+	add("muninn.s3.max_mb", "number", 10240, n(1), n(1048576))
 	add("muninn.file.max_mb", "number", 256, n(1), n(5120))
 	add("muninn.sql.query_ms", "number", 2000, n(1), nil)
 	add("muninn.sql.exec_ms", "number", 10000, n(1), nil)

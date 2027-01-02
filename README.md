@@ -21,6 +21,7 @@ In use as a part of Odin.
 | Memory | items to remember, recall, change and forget |
 | Templates | what a new space starts with; later versions are brought to the spaces that are there |
 | Rights | who may do what, the access record, a member's request and the user's answer |
+| The S3 door | the object calls of S3 on an area of each space, for tools that speak nothing else; not yet uploads in parts ([what it does](docs/s3.md)) |
 | In the background | merging, snapshots, removal of old versions, of the trash and of deleted spaces |
 
 Known limits: every search reads the whole index of the space, so many searches of one very large space at once take much memory. On a machine with 4 processors and 16 GB, with 100,000 items of 1,536 numbers and 32 users searching at once, 25 of 200 searches were refused as busy. The process `data` held up to 1,367 MB, more than the 1,024 MB of `muninn.sql.cache_mb` ([`docs/measurements.md`](docs/measurements.md)).
@@ -74,13 +75,14 @@ muninn migrate          # makes the tables, then ends
 muninn store            # spaces, files, access and consent
 muninn data             # tables, collections, search and memory
 muninn index            # merging, snapshots, removal of what is not kept
+muninn s3               # the S3 door
 ```
 
 Each command reads these from the environment. All are needed.
 
 `ODIN_NAME`, `ODIN_BASE_URL`, `ODIN_TENANT_ID`, `ODIN_MUNINN_DB_URL`, `ODIN_CACHE_URL`, `ODIN_QUEUE_URL`, `ODIN_KEYSERVICE_URL`, and either `ODIN_KEYSERVICE_ROLE` or `ODIN_KEYSERVICE_TOKEN_FILE`.
 
-`ODIN_NAME` is the name of the installation: it chooses the keys of the cache and the mount of the key service. The user in `ODIN_QUEUE_URL` chooses the account of the queue. The three services also need `MUNINN_WORK_DIR`.
+`ODIN_NAME` is the name of the installation: it chooses the keys of the cache and the mount of the key service. The user in `ODIN_QUEUE_URL` chooses the account of the queue. The four services also need `MUNINN_WORK_DIR`.
 
 **The work folder is emptied at every start.** Give each running service a folder of its own, backed by memory, and put nothing else in it. Nothing is written there today: tables are opened in memory. The program refuses the root of the disk and the home folder, and a folder that is not there.
 
@@ -98,7 +100,7 @@ make itest                                   # needs the development stack
 
 The integration tests need the development stack of [`odin`](https://github.com/iRavenIO/odin), cloned beside this repository (`../odin/dev/up.sh`). Without it they are skipped, and a skipped test is not a pass. They also skip, with `NOT RUN`, when Muninn's tables are in the stack already. Do not end a test run by force: its cleanup does not run then.
 
-One of them, `TestTheContractsOfSkein`, puts the service behind two contracts of [Skein](https://github.com/iRavenIO/Skein), for SQL and for vectors, through the [drivers for it](https://github.com/iRavenIO/skein-odin/blob/main/docs/data.md). It also needs `uv` and the network.
+One of them, `TestTheContractsOfSkein`, puts the service behind two contracts of [Skein](https://github.com/iRavenIO/Skein), for SQL and for vectors, through the [drivers for it](https://github.com/iRavenIO/skein-odin/blob/main/docs/data.md). It also needs `uv` and the network. `TestTheStoreOfSkein` does the same for the S3 door and the store of Skein for S3.
 
 ## Map
 
@@ -109,6 +111,7 @@ One of them, `TestTheContractsOfSkein`, puts the service behind two contracts of
 | [`migrations`](migrations/README.md) | tables |
 | [`scripts`](scripts/README.md) | the check of a release's number, and the measurement of collections |
 | [`test/contract`](test/contract/test_service.py) | the contracts of Skein that the service keeps |
+| [`docs/s3.md`](docs/s3.md) | the S3 door: how a tool signs in, and what it does not do |
 | [`docs/measurements.md`](docs/measurements.md) | what was measured, and how |
 | `settings.go` | the settings Muninn declares, and the embedded migrations |
 | `openapi.yaml` | every route; a test keeps it equal to the code |

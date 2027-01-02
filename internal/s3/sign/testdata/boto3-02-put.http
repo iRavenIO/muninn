@@ -1,0 +1,17 @@
+PUT /muninn/s3/me/x HTTP/1.1
+Host: 127.0.0.1:19555
+Accept-Encoding: identity
+x-amz-sdk-checksum-algorithm: SHA256
+If-None-Match: *
+User-Agent: Boto3/1.45.11 md/Botocore#1.45.11 ua/2.1 os/macos#27.2.0 md/arch#arm64 lang/python#3.13.18 md/pyimpl#CPython m/b,N,Z,E,Y,e cfg/retry-mode#standard Botocore/1.45.11
+Expect: 100-continue
+x-amz-checksum-sha256: ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=
+X-Amz-Date: 20270102T043117Z
+X-Amz-Security-Token: token-of-a-test
+X-Amz-Content-SHA256: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+Authorization: AWS4-HMAC-SHA256 Credential=odin/20270102/odin/s3/aws4_request, SignedHeaders=host;if-none-match;x-amz-checksum-sha256;x-amz-content-sha256;x-amz-date;x-amz-sdk-checksum-algorithm;x-amz-security-token, Signature=99e8f146358ac1c9e3ce852c6dea947082777f8b221e918f06beb00fa632ed12
+amz-sdk-invocation-id: 6294871a-75c1-4e64-aaca-fa81bf49456e
+amz-sdk-request: attempt=1; max=3
+Content-Length: 3
+
+abc

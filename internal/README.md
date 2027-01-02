@@ -14,6 +14,8 @@ All the Go code of Muninn but its settings.
 | [`rqstore`](rqstore/README.md) | every SQL statement |
 | [`store`](store/README.md) | the routes of the service `store` |
 | [`data`](data/README.md) | the routes of the service `data` |
+| [`s3`](s3/README.md) | the calls of the service `s3` |
+| [`s3/sign`](s3/sign/README.md) | the signature of a request to the S3 door, and the body that it covers |
 | [`search`](search/README.md) | the search index of a space: its pieces, its words, and how two lists become one |
 | [`embed`](embed/README.md) | the calls that ask Huginn for vectors |
 | [`index`](index/README.md) | the work of the service `index` |

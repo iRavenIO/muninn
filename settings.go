@@ -25,6 +25,7 @@ func Settings() *settings.Set {
 	return settings.Declare("muninn", []settings.Def{
 		number("muninn.space.max_mb", 1024, 1, 1048576),
 		number("muninn.shared.max_mb", 10240, 1, 1048576),
+		number("muninn.s3.max_mb", 10240, 1, 1048576),
 		number("muninn.file.max_mb", 256, 1, 5120),
 		number("muninn.sql.query_ms", 2000, 1, 0),
 		number("muninn.sql.exec_ms", 10000, 1, 0),

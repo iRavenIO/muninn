@@ -1,0 +1,17 @@
+PUT /muninn/s3/me/it%27s%20%28a%29%20key%21%2A?x-id=PutObject HTTP/1.1
+content-type: application/octet-stream
+content-length: 5
+x-amz-sdk-checksum-algorithm: CRC32
+x-amz-checksum-crc32: NhCmhg==
+x-amz-user-agent: aws-sdk-js/3.1199.0
+user-agent: aws-sdk-js/3.1199.0 ua/2.1 os/darwin#27.2.0 lang/js md/nodejs#26.9.0 api/s3#3.1199.0 m/N,Z,b,U,E,e
+host: 127.0.0.1:19555
+amz-sdk-invocation-id: 0a80f757-47af-40e6-b5df-06b895b33cbe
+amz-sdk-request: attempt=1; max=3
+x-amz-date: 20270102T043119Z
+x-amz-security-token: token-of-a-test
+x-amz-content-sha256: 2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824
+authorization: AWS4-HMAC-SHA256 Credential=odin/20270102/odin/s3/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-checksum-crc32;x-amz-content-sha256;x-amz-date;x-amz-sdk-checksum-algorithm;x-amz-security-token;x-amz-user-agent, Signature=5d59a85396265be3b97ed54313c4bbaf496ebfdf398a36d61f06692bb8828d67
+Connection: keep-alive
+
+hello

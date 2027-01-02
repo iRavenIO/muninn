@@ -1,0 +1,33 @@
+PUT /muninn/s3/me/stream?x-id=PutObject HTTP/1.1
+content-type: application/octet-stream
+x-amz-sdk-checksum-algorithm: CRC32
+content-encoding: aws-chunked
+transfer-encoding: chunked
+x-amz-decoded-content-length: 12
+x-amz-content-sha256: STREAMING-UNSIGNED-PAYLOAD-TRAILER
+x-amz-trailer: x-amz-checksum-crc32
+x-amz-user-agent: aws-sdk-js/3.1199.0
+user-agent: aws-sdk-js/3.1199.0 ua/2.1 os/darwin#27.2.0 lang/js md/nodejs#26.9.0 api/s3#3.1199.0 m/N,Z,b,U,E,e
+host: 127.0.0.1:19555
+amz-sdk-invocation-id: 4ac83ef5-97be-43cd-b94e-94e11f1928ef
+amz-sdk-request: attempt=1; max=3
+x-amz-date: 20270102T043119Z
+x-amz-security-token: token-of-a-test
+authorization: AWS4-HMAC-SHA256 Credential=odin/20270102/odin/s3/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-encoding;content-type;host;x-amz-content-sha256;x-amz-date;x-amz-decoded-content-length;x-amz-sdk-checksum-algorithm;x-amz-security-token;x-amz-trailer;x-amz-user-agent, Signature=0d5b362771aa969ff0b82c093bf62a182eb720d34efc38ed4383960ec1f3a41f
+Connection: keep-alive
+
+16
+6
+hello 
+6
+stream
+
+3
+0
+
+21
+x-amz-checksum-crc32:gtnkmQ==
+
+
+0
+

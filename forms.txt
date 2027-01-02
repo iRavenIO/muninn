@@ -6,3 +6,4 @@ object.muninn.snapshot 1
 object.muninn.access_record 1
 object.muninn.collection 1
 object.muninn.search_index 1
+object.muninn.area_head 1

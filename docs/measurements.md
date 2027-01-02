@@ -237,3 +237,13 @@ The other work on the machine moved the times by up to a factor of two: A and C 
 ### What the store learns
 
 How many parts a key has, which objects lie in one folder, and the size and time of each object. With A and C also the length of each part. The same part in the same folder has the same name for ever, so whoever watches sees that a key came back. With A and C the same part in another folder has another name; with B it has the same one, which shows more. No part of a key can be read, and a guess cannot be checked without the key of the space.
+
+## An object of 5 GiB through the S3 door
+
+2027-01-02, Go 1.27, a Mac (Apple M1 Pro) while other work ran on it, and RustFS in a container on the same machine. `TestMeasure_FiveGiB` in `internal/s3` puts one object of random bytes in one call, reads it again and compares it. The process is the door, the client and the sum of both.
+
+| | |
+|---|---|
+| In | 62 s |
+| Out | 49 s |
+| Memory that the process took from the system | 54 MB |

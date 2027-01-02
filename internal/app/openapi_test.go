@@ -8,6 +8,8 @@ import (
 	"github.com/iRavenIO/odin/pkg/clock"
 	"github.com/iRavenIO/odin/pkg/install"
 	"github.com/stretchr/testify/require"
+
+	"github.com/iRavenIO/muninn/internal/s3"
 )
 
 // The file and the routes that the services register describe the same thing.
@@ -25,6 +27,11 @@ func TestOpenAPI_AgreesWithRoutes(t *testing.T) {
 		p := &program{service: service, boot: boot{baseURL: "https://muninn.test"}}
 		p.install = install.NewReader(nil, clock.System{})
 		for _, r := range p.router().Routes() {
+			if service == "s3" {
+				// Its form is that of S3 and not ours: docs/s3.md says what it does.
+				require.Contains(t, r.Pattern, " "+s3.Root)
+				continue
+			}
 			served = append(served, strings.ReplaceAll(r.Pattern, "...}", "}"))
 		}
 	}

@@ -116,7 +116,7 @@ func (p patient) Write(b []byte) (int, error) {
 func (h *Handlers) put(w http.ResponseWriter, r *http.Request, s *sign.Signed) error {
 	key := r.PathValue("key")
 	if key == "" {
-		return notSupported("A space is not made here.")
+		return h.whole(w, r, s)
 	}
 	if r.URL.Query().Has("uploadId") {
 		return h.putPart(w, r, s)
@@ -199,10 +199,10 @@ func headOf(from http.Header) (space.Head, error) {
 	return h, nil
 }
 
-func (h *Handlers) remove(w http.ResponseWriter, r *http.Request, _ *sign.Signed) error {
+func (h *Handlers) remove(w http.ResponseWriter, r *http.Request, s *sign.Signed) error {
 	key := r.PathValue("key")
 	if key == "" {
-		return notSupported("A space is not deleted here.")
+		return h.whole(w, r, s)
 	}
 	if r.URL.Query().Has("uploadId") {
 		return h.abort(w, r)
@@ -346,6 +346,9 @@ func span(text string, size int64) (a, b int64, part, past bool) {
 func (h *Handlers) bucket(w http.ResponseWriter, r *http.Request, _ *sign.Signed) error {
 	if r.Method == http.MethodGet && r.URL.Query().Has("uploads") {
 		return h.uploads(w, r)
+	}
+	if r.Method == http.MethodGet && r.URL.Query().Has("lifecycle") {
+		return h.age(w, r)
 	}
 	q, err := asks(r, "list-type", "prefix", "delimiter", "max-keys", "continuation-token", "start-after", "encoding-type", "fetch-owner")
 	if err != nil {

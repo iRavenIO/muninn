@@ -28,6 +28,7 @@ func (p *program) worker() *index.Worker {
 			return space.Policy{KeepFor: days("muninn.versions.keep_days"), KeepCount: int(p.settings.Int("muninn.versions.keep_count")),
 				TrashFor: days("muninn.trash.days")}
 		},
+		UploadsFor: func() time.Duration { return days("muninn.s3.upload_days") },
 		Bounds: func() vec.Bounds {
 			// The new segment stays well within what a file may be, and a merge within the memory.
 			return vec.Bounds{Rows: int(p.settings.Int("muninn.vectors.segment_items")),

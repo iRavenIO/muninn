@@ -16,6 +16,7 @@ The objects of one space: the header that makes it, the commits, the state they 
 | `remove.go` | `Remains` and `RemoveSpace`: the rest of a deleted space; `Next`: one space after the other; `Lease`: one copy for one space |
 | `area.go`, `area.lua` | the area of plain objects beside the files: put, read, delete, and the sum that bounds it |
 | `area_parts.go` | uploads in parts: begin, a part, complete, end, and reading over the borders of the parts |
+| `area_age.go` | the rules of age, and the removal of what they end, of uploads nobody completed and of parts nobody names |
 | `area_names.go` | the stored name of an object of the area |
 | `area_list.go` | the list of the area in the order of the keys |
 | `lock.go`, `unlock.lua` | the lock of a space, for a store without conditional writes |

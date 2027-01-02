@@ -44,15 +44,24 @@ func (h *Handlers) Routes(r *authz.Router) {
 	r.Handle("GET "+Root+"{space}", h.signed(h.bucket), read, often)
 	r.Handle("GET "+Root+"{space}/{key...}", h.signed(h.get), read, often)
 	r.Handle("PUT "+Root+"{space}/{key...}", h.signed(h.put), write, often, httpx.Body(mostSent))
-	// Without a key these are about a whole space, and refused. Without a route the router would send them to another address.
+	// Without a key these are about a whole space. Without a route the router would send them to another address.
 	for _, method := range []string{"PUT ", "POST ", "DELETE "} {
-		r.Handle(method+Root+"{space}", h.signed(whole), write, often)
+		r.Handle(method+Root+"{space}", h.signed(h.whole), write, often)
 	}
 	r.Handle("POST "+Root+"{space}/{key...}", h.signed(h.post), write, often, httpx.Body(mostNamed))
 	r.Handle("DELETE "+Root+"{space}/{key...}", h.signed(h.remove), write, often)
 }
 
-func whole(http.ResponseWriter, *http.Request, *sign.Signed) error {
+// whole answers what changes something about a whole space: the rules of age, and nothing else.
+func (h *Handlers) whole(w http.ResponseWriter, r *http.Request, s *sign.Signed) error {
+	if r.URL.Query().Has("lifecycle") {
+		switch r.Method {
+		case http.MethodPut:
+			return h.setAge(w, r, s)
+		case http.MethodDelete:
+			return h.removeAge(w, r)
+		}
+	}
 	return notSupported("This call on a whole space is not supported.")
 }
 

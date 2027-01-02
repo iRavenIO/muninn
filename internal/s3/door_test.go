@@ -443,7 +443,7 @@ func TestDoor_WhatItDoesNotDo(t *testing.T) {
 	no(501, "NotImplemented", w.do("PUT", "me/a", "", "", "X-Amz-Acl", "public-read"))
 	no(501, "NotImplemented", w.do("PUT", "me/a", "", "", "If-Match", "x"))
 	no(501, "NotImplemented", w.do("PUT", "me/", "", ""))
-	no(501, "NotImplemented", w.do("PUT", "me", "lifecycle=", ""))
+	no(501, "NotImplemented", w.do("PUT", "me", "versioning=", ""))
 	no(501, "NotImplemented", w.do("DELETE", "me", "", ""))
 	no(501, "NotImplemented", w.do("GET", "me", "", ""))
 	no(501, "NotImplemented", w.do("GET", "me", "list-type=2&delimiter=x", ""))
@@ -542,4 +542,38 @@ func TestDoor_Parts(t *testing.T) {
 	a = w.do("DELETE", "me/another", "uploadId="+other, "")
 	require.Equal(t, 404, a.status)
 	require.Equal(t, "NoSuchUpload", a.code(t))
+}
+
+func TestDoor_RulesOfAge(t *testing.T) {
+	w := newWorld(t)
+	rule := func(more string) string {
+		return "<LifecycleConfiguration><Rule><ID>tmp</ID><Status>Enabled</Status>" + more + "</Rule></LifecycleConfiguration>"
+	}
+	good := "<Filter><Prefix>tmp/</Prefix></Filter><Expiration><Days>1</Days></Expiration>"
+	a := w.do("GET", "me", "lifecycle=", "")
+	require.Equal(t, 404, a.status)
+	require.Equal(t, "NoSuchLifecycleConfiguration", a.code(t))
+	require.Equal(t, 200, w.do("PUT", "me", "lifecycle=", rule(good)).status)
+	a = w.do("GET", "me/", "lifecycle=", "")
+	require.Contains(t, a.body, "<Rule><ID>tmp</ID><Filter><Prefix>tmp/</Prefix></Filter><Status>Enabled</Status><Expiration><Days>1</Days></Expiration></Rule>")
+	for body, code := range map[string]string{
+		"x": "MalformedXML",
+		"<LifecycleConfiguration></LifecycleConfiguration>":                                            "InvalidArgument",
+		rule("<Filter></Filter>"):                                                                      "InvalidArgument",
+		rule("<Expiration><Days>1</Days></Expiration>"):                                                "InvalidArgument",
+		rule("<Filter></Filter><Expiration><Days>0</Days></Expiration>"):                               "InvalidArgument",
+		rule("<Filter></Filter><Expiration><Date>2027-01-01</Date></Expiration>"):                      "NotImplemented",
+		rule("<Filter><Tag><Key>a</Key></Tag></Filter>"):                                               "NotImplemented",
+		rule(good + "<Transition><Days>1</Days></Transition>"):                                         "NotImplemented",
+		"<LifecycleConfiguration>" + strings.Repeat("<Rule></Rule>", 21) + "</LifecycleConfiguration>": "InvalidArgument",
+	} {
+		a := w.do("PUT", "me", "lifecycle=", body)
+		require.Equal(t, code, a.code(t), body)
+	}
+	require.Contains(t, w.do("GET", "me", "lifecycle=", "").body, "tmp/", "what is refused changes nothing")
+	require.Equal(t, 204, w.do("DELETE", "me", "lifecycle=", "").status)
+	require.Equal(t, 404, w.do("GET", "me", "lifecycle=", "").status)
+
+	member := w.issuer.Token(t, map[string]any{"sub": ids.New("usr"), "role": "owner"})
+	require.Equal(t, 403, w.send(w.request(member, "PUT", w.user, "lifecycle=", rule(good))).status)
 }

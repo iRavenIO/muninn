@@ -116,3 +116,18 @@ func AreaKey(key string) bool {
 	}
 	return true
 }
+
+// key opens the stored name of an object. It gives false when a part of it is hashed.
+func (n names) key(name string) (string, bool) {
+	above := ""
+	for one := range strings.SplitAfterSeq(strings.TrimSuffix(name, objectMarker), "/") {
+		part, ok := n.part(above, strings.TrimSuffix(one, "/"))
+		if !ok {
+			return "", false
+		}
+		if above += part; strings.HasSuffix(one, "/") {
+			above += "/"
+		}
+	}
+	return above, true
+}

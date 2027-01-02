@@ -23,6 +23,7 @@ func TestRemoveSpace(t *testing.T) {
 	}
 	w.snapshot(t)
 	require.NoError(t, sp.PutRecord(t.Context(), w.clock.Now(), ids.New(domain.RecordPrefix), []byte("{}")))
+	w.mem.set(w.key(areaDir+"folder/object."), []byte("of the area"))
 	longer := strings.TrimSuffix(w.key(""), "/") + "x/v/file"
 	shared := "s/" + ids.New(domain.SpacePrefix) + "/space"
 	for _, k := range []string{longer, shared} {
@@ -34,7 +35,7 @@ func TestRemoveSpace(t *testing.T) {
 	require.ErrorIs(t, err, ErrSpaceThere)
 	require.False(t, done)
 	require.Zero(t, removed)
-	require.Len(t, w.mem.under(w.key("")), 5+5+1+1+1)
+	require.Len(t, w.mem.under(w.key("")), 5+5+1+1+1+1)
 
 	require.NoError(t, w.mem.Delete(t.Context(), w.key(HeaderName)))
 	total, looks := 0, 0
